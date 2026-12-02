@@ -3,7 +3,7 @@
 import { useEffect, useId, useRef, useState } from "react";
 
 /**
- * Yol tarifi için adres kutusu: yazarken Google Places önerileri
+ * Adres kutusu (yol tarifi, yeni direk formu): yazarken Google Places önerileri
  * (`POST /api/map/places`), Google Haritalar'daki gibi.
  *
  * - 300 ms bekleyip en az 3 karakterde sorar; eski yanıtlar atılır.
@@ -14,7 +14,13 @@ import { useEffect, useId, useRef, useState } from "react";
  *   kutuda kapanır; kutu düz metin olarak çalışmaya devam eder (Enter →
  *   `onEnter`, üst bileşen Geocoding'e gider).
  * - `enabled=false` (harita OpenStreetMap'te) iken hiç istek atılmaz.
+ * - Kapsam: var olan direk (`{ poleId }`) ya da bölge (`{ zoneSlug, near }`,
+ *   yeni direk; `near` öneri önceliği).
  */
+
+export type PlacesScope =
+  | { poleId: string }
+  | { zoneSlug: string; near?: { lat: number; lng: number } | null };
 
 export interface PickedPlace {
   label: string;
@@ -26,6 +32,11 @@ interface Suggestion {
   placeId: string;
   main: string;
   secondary: string;
+}
+
+function scopeBody(scope: PlacesScope) {
+  if ("poleId" in scope) return { poleId: scope.poleId };
+  return scope.near ? { zoneSlug: scope.zoneSlug, near: scope.near } : { zoneSlug: scope.zoneSlug };
 }
 
 const DEBOUNCE_MS = 300;
@@ -40,15 +51,20 @@ function newToken(): string {
 }
 
 export function AddressAutocomplete({
-  poleId,
+  scope,
   enabled,
   value,
   onChange,
   onPick,
   onEnter,
   onError,
+  enterPicksFirst = false,
+  placeholder = "Adres ya da yer adı yazın",
+  ariaLabel = "Başlangıç adresi",
+  className = "field !h-9 !text-[13px]",
+  autoFocus = false,
 }: {
-  poleId: string;
+  scope: PlacesScope;
   /** Google haritasındayken true. */
   enabled: boolean;
   value: string;
@@ -57,6 +73,12 @@ export function AddressAutocomplete({
   /** Öneri seçilmeden Enter. */
   onEnter: () => void;
   onError: (message: string) => void;
+  /** Öneri seçilmeden Enter'da ilk öneri seçilir (liste açıksa). */
+  enterPicksFirst?: boolean;
+  placeholder?: string;
+  ariaLabel?: string;
+  className?: string;
+  autoFocus?: boolean;
 }) {
   const [items, setItems] = useState<Suggestion[]>([]);
   const [open, setOpen] = useState(false);
@@ -85,7 +107,7 @@ export function AddressAutocomplete({
     return fetch("/api/map/places", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ poleId, sessionToken: session.current, ...body }),
+      body: JSON.stringify({ ...scopeBody(scope), sessionToken: session.current, ...body }),
     }).then(async (r) => ({ status: r.status, json: await r.json().catch(() => null) }));
   }
 
@@ -187,21 +209,24 @@ export function AddressAutocomplete({
               setOpen(false);
               return;
             }
-            if (e.key === "Enter" && active >= 0) {
+            if (e.key === "Enter" && (active >= 0 || enterPicksFirst)) {
               e.preventDefault();
-              void pick(items[active]);
+              void pick(items[Math.max(active, 0)]);
               return;
             }
           }
           if (e.key === "Enter") {
+            // Kutu bir formun içindeyse (direk formu) Enter formu göndermesin.
+            e.preventDefault();
             setOpen(false);
             onEnter();
           }
         }}
-        placeholder="Adres ya da yer adı yazın"
-        aria-label="Başlangıç adresi"
+        placeholder={placeholder}
+        aria-label={ariaLabel}
         autoComplete="off"
-        className="field !h-9 !text-[13px]"
+        autoFocus={autoFocus}
+        className={className}
       />
       {open ? (
         <ul

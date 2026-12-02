@@ -1,13 +1,15 @@
 "use client";
 
-import { useState } from "react";
+import { useCallback, useState } from "react";
 import type { PoleView } from "@/app/_lib/types";
 import { useLighting } from "@/app/_lib/lighting";
 import { useTechnical } from "@/app/_lib/panel";
 import { deviceName } from "@/app/_lib/format";
 import { inTurkey, parseCoordinatePair } from "@/app/_lib/poles";
 import type { PoleLocationSource } from "@/types/lighting";
+import { nextPoleCode } from "@/app/_lib/poleCode";
 import { Modal } from "./Modal";
+import { PoleLocationPicker } from "./PoleLocationPicker";
 
 const coordFmt = new Intl.NumberFormat("en-US", { maximumFractionDigits: 6, useGrouping: false });
 
@@ -16,14 +18,24 @@ function formatPair(lat: number | null, lng: number | null): string {
 }
 
 /**
- * Yeni direk / direk düzenleme. Konum tek alanda "enlem, boylam" olarak
- * girilir (Google Maps'ten kopyalanan biçim), "Konumumu kullan" sahadaki
- * tarayıcının GPS'ini alır; haritadan gelince (`initialLocation`) dolu açılır.
+ * Yeni direk / direk düzenleme.
+ *
+ * - Numara: yeni direkte bölgede kalınan numaranın sıradakisi önerilir
+ *   (`nextPoleCode`); kullanıcı değiştirmediyse bölge değişince yenilenir.
+ * - Konum iki yolla: "Haritadan seç" (yer ara → haritada tıkla / sürükle,
+ *   `PoleLocationPicker`) ya da "Koordinat gir" (tek alanda "enlem, boylam",
+ *   Google Maps'ten kopyalanan biçim). "Konumumu kullan" sahadaki tarayıcının
+ *   GPS'ini alır; haritadan gelince (`initialLocation`) dolu açılır.
  * Cihaz seçimi yalnızca seçili bölgedeki boş cihazları listeler (bir direkte
  * tek cihaz, cihaz ile direk aynı bölgede).
  *
  * Parent `key` ile yeniden mount eder (açılışta taze state).
  */
+const seg = (on: boolean) =>
+  `inline-flex h-8 cursor-pointer items-center rounded-[8px] px-3 text-[12.5px] transition-colors ${
+    on ? "bg-panel font-semibold text-text shadow-[0_1px_3px_rgba(0,0,0,.12)]" : "text-ink-2 hover:text-text"
+  }`;
+
 export function PoleDialog({
   pole,
   zoneSlug: presetZone,
@@ -39,10 +51,20 @@ export function PoleDialog({
   onClose: () => void;
   onSaved?: (pole: PoleView) => void;
 }) {
-  const { zones, devices, createPole, updatePole } = useLighting();
+  const { zones, devices, poles, createPole, updatePole } = useLighting();
   const technical = useTechnical();
   const [zoneSlug, setZoneSlug] = useState(pole?.zoneSlug ?? presetZone ?? zones[0]?.id ?? "");
-  const [code, setCode] = useState(pole?.code ?? "");
+  const suggestCode = (zone: string) =>
+    nextPoleCode(
+      poles.filter((p) => p.zoneSlug === zone).map((p) => p.code),
+      poles.map((p) => p.code),
+    ) ?? "";
+  const [code, setCode] = useState(() => pole?.code ?? suggestCode(zoneSlug));
+  /** Önerilen numara mı (kullanıcı dokunmadı)? Bölge değişince yenilenir. */
+  const [codeSuggested, setCodeSuggested] = useState(() => !pole && code !== "");
+  const [locMode, setLocMode] = useState<"map" | "coords">("map");
+  /** GPS konumu gelince haritayı oraya götürmek için sayaç. */
+  const [recenter, setRecenter] = useState(0);
   const [name, setName] = useState(pole?.name ?? "");
   const [notes, setNotes] = useState(pole?.notes ?? "");
   const [coords, setCoords] = useState(
@@ -71,6 +93,21 @@ export function PoleDialog({
   // Bölge değişince önceki seçim yeni bölgede yoksa boşalt.
   const mac = candidates.some((d) => d.deviceId === deviceMac) ? deviceMac : "";
 
+  const pickOnMap = useCallback((lat: number, lng: number) => {
+    setCoords(formatPair(lat, lng));
+    setSource("map");
+    setAccuracy(null);
+  }, []);
+
+  function changeZone(next: string) {
+    setZoneSlug(next);
+    if (!pole && (codeSuggested || code.trim() === "")) {
+      const suggested = suggestCode(next);
+      setCode(suggested);
+      setCodeSuggested(suggested !== "");
+    }
+  }
+
   const canSubmit = !submitting && zoneSlug !== "" && code.trim() !== "" && !coordsInvalid && !locating;
 
   function useMyLocation() {
@@ -85,6 +122,7 @@ export function PoleDialog({
         setCoords(formatPair(pos.coords.latitude, pos.coords.longitude));
         setSource("gps");
         setAccuracy(Math.round(pos.coords.accuracy));
+        setRecenter((n) => n + 1);
         setLocating(false);
       },
       () => {
@@ -136,6 +174,7 @@ export function PoleDialog({
       open
       onClose={onClose}
       title={pole ? "Direği düzenle" : "Yeni direk"}
+      size="lg"
       subtitle={pole ? pole.code : "Direği bir bölgeye ekleyin; konumu şimdi ya da sonra girebilirsiniz."}
       onSubmit={handleSubmit}
       footer={
@@ -161,15 +200,23 @@ export function PoleDialog({
               id="pl-code"
               className="field"
               value={code}
-              onChange={(e) => setCode(e.target.value)}
+              onChange={(e) => {
+                setCode(e.target.value);
+                setCodeSuggested(false);
+              }}
               placeholder="Örn. K-104"
               autoFocus={!pole}
               maxLength={50}
             />
+            {codeSuggested ? (
+              <p className="mt-1.5 text-[12px] leading-normal text-muted">
+                Bölgedeki son numaraya göre önerildi; değiştirebilirsiniz.
+              </p>
+            ) : null}
           </div>
           <div>
             <label className="field-label" htmlFor="pl-zone">Bölge</label>
-            <select id="pl-zone" className="field" value={zoneSlug} onChange={(e) => setZoneSlug(e.target.value)}>
+            <select id="pl-zone" className="field" value={zoneSlug} onChange={(e) => changeZone(e.target.value)}>
               {zones.map((z) => (
                 <option key={z.id} value={z.id}>{z.name}</option>
               ))}
@@ -197,41 +244,83 @@ export function PoleDialog({
         </div>
 
         <div>
-          <div className="flex items-end justify-between gap-2">
-            <label className="field-label" htmlFor="pl-coords">
-              Konum <span className="font-normal text-muted">(enlem, boylam)</span>
-            </label>
-            <button
-              type="button"
-              onClick={useMyLocation}
-              disabled={locating}
-              className="mb-[7px] text-[12.5px] font-medium text-accent hover:underline disabled:opacity-50"
-            >
-              {locating ? "Konum alınıyor…" : "Konumumu kullan"}
-            </button>
+          <div className="mb-[7px] flex flex-wrap items-center justify-between gap-2">
+            <span className="field-label !mb-0">
+              Konum <span className="font-normal text-muted">(isteğe bağlı)</span>
+            </span>
+            <div className="flex items-center gap-3">
+              <button
+                type="button"
+                onClick={useMyLocation}
+                disabled={locating}
+                className="text-[12.5px] font-medium text-accent hover:underline disabled:opacity-50"
+              >
+                {locating ? "Konum alınıyor…" : "Konumumu kullan"}
+              </button>
+              <div role="radiogroup" aria-label="Konum girişi" className="inline-flex gap-0.5 rounded-[10px] bg-panel-2 p-0.5">
+                <button type="button" role="radio" aria-checked={locMode === "map"} onClick={() => setLocMode("map")} className={seg(locMode === "map")}>
+                  Haritadan seç
+                </button>
+                <button type="button" role="radio" aria-checked={locMode === "coords"} onClick={() => setLocMode("coords")} className={seg(locMode === "coords")}>
+                  Koordinat gir
+                </button>
+              </div>
+            </div>
           </div>
-          <input
-            id="pl-coords"
-            className="field font-mono"
-            value={coords}
-            onChange={(e) => {
-              setCoords(e.target.value);
-              setSource("manual");
-              setAccuracy(null);
-            }}
-            placeholder="40.765400, 29.940800"
-            spellCheck={false}
-            inputMode="decimal"
-          />
-          <p className={`mt-2 text-[12.5px] leading-normal ${coordsInvalid || outside ? "text-danger" : "text-muted"}`}>
-            {coordsInvalid
-              ? "Konum anlaşılamadı. Enlem ve boylamı virgülle ayırarak yazın: 40.7654, 29.9408"
-              : outside
-                ? "Bu konum Türkiye dışında görünüyor. Enlem ile boylamın yerini kontrol edin."
-                : source === "gps" && accuracy !== null
-                  ? `Telefon konumu alındı (yaklaşık ${accuracy} m doğrulukla).${accuracy > 20 ? " Doğruluk düşük, direğin yanında tekrar deneyin." : ""}`
-                  : "Google Haritalar'da noktaya sağ tıklayıp kopyaladığınız değeri yapıştırabilirsiniz. Boş bırakılırsa konum sonra girilir."}
-          </p>
+
+          {locMode === "map" ? (
+            <PoleLocationPicker
+              zoneSlug={zoneSlug}
+              value={parsed}
+              onPick={pickOnMap}
+              excludePoleId={pole?.id}
+              recenter={recenter}
+            />
+          ) : (
+            <input
+              id="pl-coords"
+              aria-label="Enlem, boylam"
+              className="field font-mono"
+              value={coords}
+              onChange={(e) => {
+                setCoords(e.target.value);
+                setSource("manual");
+                setAccuracy(null);
+              }}
+              placeholder="40.765400, 29.940800"
+              spellCheck={false}
+              inputMode="decimal"
+            />
+          )}
+
+          <div className="mt-2 flex items-start justify-between gap-3">
+            <p className={`text-[12.5px] leading-normal ${coordsInvalid || outside ? "text-danger" : "text-muted"}`}>
+              {coordsInvalid
+                ? "Konum anlaşılamadı. Enlem ve boylamı virgülle ayırarak yazın: 40.7654, 29.9408"
+                : outside
+                  ? "Bu konum Türkiye dışında görünüyor. Enlem ile boylamın yerini kontrol edin."
+                  : source === "gps" && accuracy !== null && parsed
+                    ? `Telefon konumu alındı (yaklaşık ${accuracy} m doğrulukla).${accuracy > 20 ? " Doğruluk düşük, direğin yanında tekrar deneyin." : ""}`
+                    : locMode === "coords"
+                      ? "Google Haritalar'da noktaya sağ tıklayıp kopyaladığınız değeri yapıştırabilirsiniz. Boş bırakılırsa konum sonra girilir."
+                      : parsed
+                        ? <>Seçilen konum: <span className="font-mono text-text">{coords}</span></>
+                        : "Konum seçilmezse sonra girilebilir."}
+            </p>
+            {parsed ? (
+              <button
+                type="button"
+                onClick={() => {
+                  setCoords("");
+                  setSource(null);
+                  setAccuracy(null);
+                }}
+                className="shrink-0 text-[12.5px] font-medium text-muted hover:text-text hover:underline"
+              >
+                Konumu temizle
+              </button>
+            ) : null}
+          </div>
         </div>
 
         <div>

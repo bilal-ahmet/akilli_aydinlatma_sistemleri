@@ -386,7 +386,7 @@ export function PoleRoute({
 
         {origin === "address" ? (
           <AddressAutocomplete
-            poleId={pole.id}
+            scope={{ poleId: pole.id }}
             enabled={provider === "google"}
             value={address}
             onChange={(text) => {

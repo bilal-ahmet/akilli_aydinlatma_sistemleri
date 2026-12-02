@@ -951,6 +951,12 @@ Body: { zoneSlug, code, name?, lat?, lng?, locationSource?: map|manual|gps|impor
         locationAccuracyM?, notes?, deviceMac? ("" = bağı kaldır) }
 ```
 
+- **Direk formu** (`PoleForm.tsx`): yeni direkte numara bölgede kalınan
+  numaranın sıradakidir (`_lib/poleCode.ts → nextPoleCode`: en sık önek/sonek
+  kalıbında en büyük sayı + 1, sıfır dolgusu korunur, müşteride dolu numara
+  atlanır). Konum: "Haritadan seç" (`PoleLocationPicker.tsx`: Google yer
+  araması → haritada tıkla / işareti sürükle; arama yalnızca Google
+  haritasında) ya da "Koordinat gir"; ikisinde de "Konumumu kullan" (GPS).
 - Kurallar tek yerde: `lib/poleStore.ts` (`setPoleDevice`, `poleCodeTaken`).
   Numara **müşteri içinde** benzersiz (harf duyarsız). Cihaz ile direk aynı
   bölgede olmalı (422); başka direğe bağlı cihaz 409. Cihazlı direğin bölgesi
@@ -1011,7 +1017,9 @@ Body: { zoneSlug, code, name?, lat?, lng?, locationSource?: map|manual|gps|impor
     anahtar; 300 ms + ≥3 karakter, direğin 30 km çevresine öncelik, yalnızca
     TR). Yazma oturumu başına `sessionToken`; seçimde Details yalnızca
     `location,formattedAddress` (Essentials; `displayName` Pro'dur, eklemeyin)
-    ile oturum biter ve rota doğrudan çizilir. Sayaç `claimGoogleUsage("places")`
+    ile oturum biter ve rota doğrudan çizilir. Aynı uç **yeni direk formunda**
+    da kullanılır: `poleId` yerine `zoneSlug` (+ öncelik için `near`, yoksa
+    Kocaeli; yazma yetkisi ister). Sayaç `claimGoogleUsage("places")`
     (`map_usage.places_requests`, `GOOGLE_PLACES_DAILY/MONTHLY_LIMIT`, boş =
     300 / 8000), kullanıcı başına 10 dk'da 120 istek. Anahtarda Places kapalıysa
     (403) sunucu 10 dk öneriyi kapatır, kutu Enter ile aşağıdaki Geocoding
