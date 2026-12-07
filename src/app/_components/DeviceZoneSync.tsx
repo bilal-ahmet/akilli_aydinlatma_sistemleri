@@ -7,7 +7,8 @@ import { useLighting } from "@/app/_lib/lighting";
 import { useLiveStatus } from "@/app/_lib/useLiveStatus";
 import { useApi, usePanel } from "@/app/_lib/panel";
 import { describeDeviceError } from "@/lib/deviceErrors";
-import type { ZoneSyncStatus, ZoneSyncView } from "@/lib/zoneSync/plan";
+import { ZONE_SYNC_STATUS_TEXT } from "@/app/_lib/zoneSyncText";
+import type { ZoneSyncView } from "@/lib/zoneSync/plan";
 
 /**
  * Cihaz panelinin Bakım sekmesinde "Bölge listesi": cihaza bölge ve alt grup
@@ -16,22 +17,6 @@ import type { ZoneSyncStatus, ZoneSyncView } from "@/lib/zoneSync/plan";
  * listesini de görür. Durum SSE `kind:"zone_sync"` ile tazelenir.
  */
 
-const STATUS_TEXT: Record<ZoneSyncStatus, { plain: string; technical: string; tone: string }> = {
-  synced: { plain: "Uygulandı", technical: "Senkron", tone: "bg-ok-soft text-ok" },
-  pending: { plain: "Gönderiliyor", technical: "Gönderiliyor (pending)", tone: "bg-accent-soft text-accent" },
-  no_response: {
-    plain: "Cihaz bağlandığında uygulanacak",
-    technical: "Yanıtsız — HELLO'da sürecek",
-    tone: "bg-accent-soft text-accent",
-  },
-  error: { plain: "Uygulanamadı", technical: "Hata", tone: "bg-danger/10 text-danger" },
-  unsupported: {
-    plain: "Cihaz yazılımı desteklemiyor",
-    technical: "Firmware zone komutlarını tanımıyor (unsupported)",
-    tone: "bg-panel text-muted",
-  },
-  unknown: { plain: "Henüz doğrulanmadı", technical: "Bilinmiyor (unknown)", tone: "bg-panel text-muted" },
-};
 
 export function DeviceZoneSync({ device }: { device: DeviceView }) {
   const api = useApi();
@@ -81,7 +66,7 @@ export function DeviceZoneSync({ device }: { device: DeviceView }) {
   }
 
   const status = view?.status ?? "unknown";
-  const label = STATUS_TEXT[status];
+  const label = ZONE_SYNC_STATUS_TEXT[status];
   const groupNames = device.groups.map((slug) => groups.find((g) => g.slug === slug)?.name ?? slug);
   const err = status === "error" && view?.error ? describeDeviceError(view.error, { technical }) : null;
 

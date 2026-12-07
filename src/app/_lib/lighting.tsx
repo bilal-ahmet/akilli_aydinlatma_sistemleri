@@ -516,6 +516,13 @@ export function LightingProvider({
         return;
       }
 
+      // DALI taraması sonucu: içeriği Bakım sekmesi kendisi dinler
+      // (DeviceMaintenance); burada yalnızca cihazın son görülmesi tazelenir.
+      if (e.deviceId && e.kind === "commission") {
+        setDevices((ds) => ds.map((d) => (d.deviceId === e.deviceId ? { ...d, lastSeen: e.at } : d)));
+        return;
+      }
+
       // Sağlık mesajı (~30 sn): firmware sürümü + OTA durumu + son görülme.
       if (e.deviceId && e.kind === "health") {
         setDevices((ds) =>

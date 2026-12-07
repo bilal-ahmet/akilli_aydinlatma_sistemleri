@@ -406,6 +406,21 @@ same("commission_result JSON", jsonOf(encodeFrame(...samples[3])), {
   rx_idle_changed: false,
   duration_ms: 4200,
 });
+{
+  // Tarama sonucu artık atılmıyor: parseUplink "commission" döner (devices.last_commission).
+  const u = parseUplink(jsonOf(encodeFrame(...samples[3])));
+  check(
+    "commission_result → uplink kind commission",
+    u?.kind === "commission" && u.data.count === 1 && u.data.addresses?.[0] === 3,
+    JSON.stringify(u),
+  );
+  check("dali_status hâlâ yok sayılır", parseUplink({ type: "dali_status" })?.kind === "ignored");
+}
+{
+  // Bağlantısız armatür: nedeni (error) şemada korunur → fault_events.detail.
+  const u = parseUplink({ type: "d4i_periodic", address: 2, online: false, error: "no_response" });
+  check("offline d4i: error korunur", u?.kind === "d4i" && u.data.error === "no_response", JSON.stringify(u));
+}
 
 // ── Ret durumları ────────────────────────────────────────────
 const reason = (b: Uint8Array) => {

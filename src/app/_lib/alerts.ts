@@ -35,7 +35,7 @@ export function openAlerts(
   technical = true,
 ): AlertItem[] {
   const items: AlertItem[] = faults.map((f) => {
-    const text = faultDescription(f.code, technical);
+    const text = faultDescription(f.code, technical, f.detail);
     return {
       key: `f:${f.deviceId}:${f.channel}:${f.code}`,
       kind: "fault",

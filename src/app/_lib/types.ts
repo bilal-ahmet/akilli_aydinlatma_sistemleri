@@ -1,6 +1,6 @@
 import type { ZoneSyncView } from "@/lib/zoneSync/plan";
 import type { D4iBlock } from "@/lib/d4i";
-import type { OtaStatus } from "@/types/lighting";
+import type { CommissionResult, OtaStatus } from "@/types/lighting";
 import type { BrNeighbor, BrRoute } from "@/lib/binproto/brToJson";
 import type {
   ScheduleAction,
@@ -100,6 +100,13 @@ export interface DeviceView {
   masterOn: boolean | null;
   masterBrightness: number | null;
 }
+
+/**
+ * Son DALI taraması sonucu (commission_result) + geliş zamanı —
+ * `GET /api/devices/:mac/commission`. Yalnızca Bakım sekmesi ister; cihaz
+ * listesine (30 sn'de bir yenilenir) bilerek konmadı.
+ */
+export type CommissionView = CommissionResult & { at: string };
 
 /**
  * Direk (`poles` satırı + bölge + bağlı cihaz). Direğin lambaları bağlı
@@ -253,6 +260,10 @@ export interface D4iSnapshot {
   ledTemperatureC: number | null;
   ledVoltageV: number | null;
   ledCurrentA: number | null;
+  /** DALI durum baytı (QUERY STATUS); 255 = bilinmiyor. Bitler: lib/d4i.ts `daliStatusFlags`. */
+  statusByte: number | null;
+  /** `online === false` raporun nedeni (no_response …; lib/faults.ts `offlineReasonText`). */
+  offlineReason: string | null;
   raw: D4iRaw | null;
   recordedAt: string | null;
 }
@@ -274,6 +285,8 @@ export interface StaleTelemetry {
  * `lib/d4i.ts` daraltıcılarını (`pickNumber`, `readMeasurement`) kullan.
  */
 export interface D4iRaw {
+  /** `online: false` raporda nedeni (firmware ERRORS enum'u). */
+  error?: string;
   d4i?: {
     driver?: D4iBlock;
     led?: D4iBlock;

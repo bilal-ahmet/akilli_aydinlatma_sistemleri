@@ -100,6 +100,9 @@ export const d4iPeriodicSchema = z.object({
   type: z.literal("d4i_periodic"),
   address: z.number().int().min(0).max(MAX_CHANNEL), // DALI kısa adres = kanal (lamba) no
   online: z.boolean().optional(),
+  // online=false raporda nedeni: no_response | bank0_unreadable | bank_not_implemented
+  // (lib/faults.ts → offlineReasonText).
+  error: z.string().optional(),
   status: z
     .object({
       status: num, // DALI durum baytı (bit1 lamba arızası, bit2 lamba yanıyor)
@@ -179,18 +182,37 @@ export type CommandAck = z.infer<typeof commandAckSchema>;
  * Çözülmüş binary paketin (data türü) iç JSON'unu ayrıştırır: `type` alanı →
  * d4i ya da yok sayılan tip, yalnızca `status` → komut yanıtı.
  */
+/**
+ * DALI taraması sonucu (binary commission_result → iç JSON, lib/binproto/toJson
+ * `commissionJson`). Tarama komutundan sonra ve cihaz açılışında gelir; son
+ * sonuç `devices.last_commission`'a yazılır, Bakım sekmesinde gösterilir.
+ */
+export const commissionResultSchema = z
+  .object({
+    type: z.literal("commission_result"),
+    trigger: z.string().nullable().optional(), // unknown | boot | mqtt | auto
+    count: z.number().int().nullable().optional(),
+    addresses: z.array(z.number().int()).optional(),
+    rechecked: z.array(z.number().int()).optional(),
+    rx_idle_level: z.number().nullable().optional(),
+    rx_idle_changed: z.boolean().optional(),
+    duration_ms: z.number().nullable().optional(),
+  })
+  .passthrough();
+export type CommissionResult = z.infer<typeof commissionResultSchema>;
+
 export type Uplink =
   | { kind: "d4i"; data: D4iPeriodic }
   | { kind: "ack"; data: CommandAck }
+  | { kind: "commission"; data: CommissionResult }
   | { kind: "ignored"; type: string };
 
 /**
- * Cihazın bastığı ama backend'in (henüz) işlemediği tipler: tek
- * sorgu cevapları (`dali_status`, `d4i` = d4i_read sonucu) ve tarama özeti
- * (`commission_result`; lambalar zaten d4i_periodic ile gelir). Sessizce
- * atlanır — "bilinmeyen payload" uyarısı yalnızca gerçekten tanınmayana.
+ * Cihazın bastığı ama backend'in (henüz) işlemediği tipler: tek sorgu
+ * cevapları (`dali_status`, `d4i` = d4i_read sonucu). Sessizce atlanır —
+ * "bilinmeyen payload" uyarısı yalnızca gerçekten tanınmayana.
  */
-const IGNORED_UPLINK_TYPES: ReadonlySet<string> = new Set(["dali_status", "d4i", "commission_result"]);
+const IGNORED_UPLINK_TYPES: ReadonlySet<string> = new Set(["dali_status", "d4i"]);
 
 export function parseUplink(raw: unknown): Uplink | null {
   if (typeof raw !== "object" || raw === null) return null;
@@ -202,6 +224,10 @@ export function parseUplink(raw: unknown): Uplink | null {
   if (obj.type === "d4i_periodic") {
     const p = d4iPeriodicSchema.safeParse(obj);
     return p.success ? { kind: "d4i", data: p.data } : null;
+  }
+  if (obj.type === "commission_result") {
+    const p = commissionResultSchema.safeParse(obj);
+    return p.success ? { kind: "commission", data: p.data } : null;
   }
   const p = commandAckSchema.safeParse(obj);
   return p.success ? { kind: "ack", data: p.data } : null;
@@ -597,7 +623,9 @@ export type LiveEvent = {
    * Olayın kaynağı: cihaz komut yanıtı mı, telemetri mi, komut echo'su mu,
    * bakım komutu yanıtı mı (commission/ota_check), sağlık mesajı mı.
    */
-  kind?: "ack" | "telemetry" | "command" | "maintenance" | "health" | "gateway" | "zone_sync";
+  kind?: "ack" | "telemetry" | "command" | "maintenance" | "health" | "gateway" | "zone_sync" | "commission";
+  /** kind:"commission" — cihazın son DALI taraması sonucu (devices.last_commission). */
+  commission?: CommissionResult;
   /**
    * kind:"zone_sync" — cihazın bölge aboneliği durumu (lib/zoneSync). Hata metni
    * burada durur, üstteki `error`'a konmaz (bildirim olarak düşmesin).

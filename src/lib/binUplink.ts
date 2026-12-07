@@ -401,6 +401,39 @@ export type BinProtoSnapshot = {
   recent: Array<{ mac: string; label: string | null; at: string; outcome: BinOutcome; detail: string; hex: string }>;
 };
 
+/** Tek cihazın protokol durumu (cihaz Bakım sekmesi, admin). Hiç paket yoksa alanlar null. */
+export type BinProtoDeviceView = {
+  /** Sunucu açılışı: sayaçlar bellek içidir, bundan öncesi bilinmez. */
+  since: string;
+  device: BinProtoSnapshot["devices"][number] | null;
+  jsonRejected: BinProtoSnapshot["jsonRejected"][number] | null;
+};
+
+export function binProtoDevice(mac: string, idx: TenancyIndex | undefined): BinProtoDeviceView {
+  const iso = (t: number) => new Date(t).toISOString();
+  const d = store.devices.get(mac);
+  const j = store.jsonRejected.get(mac);
+  return {
+    since: iso(store.since),
+    device: d
+      ? {
+          mac,
+          label: labelFor(idx, mac),
+          lastAt: iso(d.lastAt),
+          lastValidAt: d.lastValidAt === null ? null : iso(d.lastValidAt),
+          frames: d.frames,
+          lastType: d.lastType,
+          lastReject: d.lastReject
+            ? { at: iso(d.lastReject.at), outcome: d.lastReject.outcome, detail: d.lastReject.detail }
+            : null,
+        }
+      : null,
+    jsonRejected: j
+      ? { mac, label: labelFor(idx, mac), firstAt: iso(j.firstAt), lastAt: iso(j.lastAt), count: j.count, topic: j.topic }
+      : null,
+  };
+}
+
 /** "Müşteri adı" (kayıtlı cihaz) — kayıtsız MAC'te null. */
 function labelFor(idx: TenancyIndex | undefined, mac: string): string | null {
   const cid = idx?.deviceOwner.get(mac);

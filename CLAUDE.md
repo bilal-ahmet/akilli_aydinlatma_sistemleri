@@ -283,8 +283,8 @@ saklar ve cihazı ona getirir (`src/lib/zoneSync/`):
 - Panel: bölge detayında "Alt gruplar" kartı (`ZoneGroups.tsx`), seçim
   çubuğunda "Alt grup" (toplu ekle/çıkar), hızlı seçimde grup çipleri, cihaz
   satırında "Bölge bilgisi gönderiliyor/uygulanamadı", Bakım sekmesinde "Bölge
-  bilgisi" + "Şimdi doğrula" (`DeviceZoneSync.tsx`). Admin sayfasında kart yok
-  (kaldırıldı); genel durum `GET /api/admin/zone-sync`.
+  bilgisi" + "Şimdi doğrula" (`DeviceZoneSync.tsx`). Genel durum `GET
+  /api/admin/zone-sync` → admin "Sistem tanılama" → "Bölge senkronu" kartı (aşağıda).
 - Test: `npm run check:zonesync` (saf), `npm run mock:device <MAC> 2`
   (varsayılan 3 bölgeli NVS; `--zones a,b`, `--no-zones` = eski binary firmware).
 - OTA bölge filtresi (`metadata.json → zones`) firmware/release aracındadır;
@@ -322,8 +322,9 @@ edilen biçim budur**; JSON firmware desteği kaldırıldı (bkz. "JSON reddi").
   bu iç biçimdir, kabloda değil.
 - **Alan tablosu önce, OTA sonra.** `binproto/fields.ts`, firmware'deki
   `msg_fields.h`'nin kopyasıdır. Tanımsız alan kodu taşıyan paket tamamen
-  atılır; sayaç ve alarm `GET /api/admin/binproto`'dadır (admin sayfasındaki
-  kart kaldırıldı). Firmware yeni alan eklerse önce tablo +
+  atılır; sayaç ve alarm `GET /api/admin/binproto` → admin "Sistem tanılama"
+  (kırmızı bant + "Cihaz protokolü" kartı) ve cihaz Bakım sekmesindeki
+  "Protokol" satırı. Firmware yeni alan eklerse önce tablo +
   `npm run check:binproto` + deploy, sonra OTA.
 - **Bütün komutlar binary** (`publishCommand`, `publishMaintenance`,
   zone ve gateway komutları; `lib/binproto/command.ts → encodeCommand`).
@@ -333,7 +334,8 @@ edilen biçim budur**; JSON firmware desteği kaldırıldı (bkz. "JSON reddi").
 - **JSON reddi:** `Meven:<MAC>/data` ve `/health`'e gelen JSON (eski firmware)
   işlenmez: `last_seen`, telemetri, ack, health yazılmaz; cihaz panelde
   bağlantısız görünür. `lib/binUplink.ts → noteRejectedJson` MAC'i sayar,
-  `GET /api/admin/binproto` `jsonRejected` olarak listeler, sunucu
+  `GET /api/admin/binproto` `jsonRejected` olarak listeler (admin "Sistem
+  tanılama" alarmı, cihazın Bakım → Protokol satırı), sunucu
   logu saatte bir uyarır. HELLO metni (`"data"`) sayılmaz. Böyle bir cihaz
   komut da alamaz (binary komutu çözemez): firmware güncellenmeli.
 - **Kısa komut id'si:** binary'de `COMMAND_ID` u16'dır, UUID kabloya çıkmaz.
@@ -367,8 +369,9 @@ edilen biçim budur**; JSON firmware desteği kaldırıldı (bkz. "JSON reddi").
 - **Yok sayılanlar:** ilk bayt `0x02` LoRa gateway protokolüdür (henüz
   desteklenmez, sayılır). Binary HELLO `/bin`'e gelir (bölge senkronu
   tetikleyicisi); eski firmware'in `/data`'ya bastığı düz `"data"` metni
-  yok sayılır. `dali_status`, `d4i` (tek bank) ve `commission_result` tipleri
-  sessizce atlanır (`parseUplink → kind:"ignored"`).
+  yok sayılır. `dali_status` ve `d4i` (tek bank) tipleri sessizce atlanır
+  (`parseUplink → kind:"ignored"`). `commission_result` işlenir (aşağıda "Bakım
+  komutları").
 - **Python'dan sapmalar:** eksik zorunlu alan paketi `MISSING_FIELD` ile
   reddettirir (Python'da köprü çöküyor). Maskeli `load_power` `value: null`
   olur (Python 4294967295 W yazıyor).
@@ -494,6 +497,14 @@ indirip **yeniden başlar**). YALNIZCA `Meven:<MAC>/cmd`'ye gider
 karşılığı yoktur (Kural #17). Işık `ACTIONS`'ına girmez → snapshot'a dokunmaz.
 `"ok"` yanıtı yalnızca **kabul** demektir: tarama sonucu `d4i_periodic`
 raporlarıyla (yeni kanal → `upsertFixture`), OTA ilerlemesi `/health` ile gelir.
+Taramanın özeti binary `commission_result` (tarama sonrası + cihaz açılışında):
+`mqtt.ts → handleCommission` son sonucu `devices.last_commission(_at)`'a
+yazar (yalnızca kayıtlı cihaz) ve SSE `kind:"commission"` yayınlar. Bakım
+sekmesi açılınca `GET /api/devices/:mac/commission` ile okunur (cihaz
+listesine bilerek konmadı: o yanıt 30 sn'de bir yenilenir, bu veri tek
+sekmede gerekir; sonuç yoksa `data: null`). "Son tarama": müşteri
+bulunan armatür sayısı + adları, admin ek olarak kanal, tekrar kontrol, tetikleyici,
+süre, RX boşta seviyesi.
 Tarama admin + manager, OTA yalnızca admin. UI: cihaz modalinin **Bakım**
 sekmesi (`_components/DeviceMaintenance.tsx`).
 İndirme sırasında health'teki `ota.download_percent / download_bytes /
@@ -667,6 +678,14 @@ metin yutulmaz**, `known:false` ile ham haliyle gösterilir. Tam tablo:
   (`levelToPercent`, tek dönüşüm noktası).
 - DALI sorgu yanıtları üç durumlu: `255` evet, `0` hayır, `null` yanıt yok
   (`flagToBool`).
+- DALI durum baytı (`status.status` → `d4i_telemetry.status_byte`,
+  `D4iSnapshot.statusByte`): arıza bitleri 0x01/0x02 arıza kaydına girer; bütün
+  bitler `lib/d4i.ts → daliStatusFlags` (tek kaynak `DALI_STATUS_BITS`) ile
+  admin "Teknik detay"da yazılır, `lamp_power_on` / `control_gear_present` de.
+- `online: false` raporda `error` (no_response | bank0_unreadable |
+  bank_not_implemented) bağlantısız nedenidir: `offline` arıza kaydının
+  `detail`'ine yazılır, `D4iSnapshot.offlineReason`; metin `lib/faults.ts →
+  offlineReasonText` (teknik/sade), `faultDescription(code, technical, detail)`.
 - `power` = şebekeden **çekilen** güç, `load_power` = LED'e giden **yük** gücü.
   İkisi farklıdır (47,4 W ↔ 39 W), panelde ayrı gösterilir.
 - Raporun tamamı `d4i_telemetry`'ye yazılır (ham `d4i` bloğu `raw` JSONB'de);
@@ -1096,6 +1115,7 @@ müşteriye ait değilse, zaman geçmişteyse 422. Audit: `schedule.create` /
 
 ```
 POST /api/devices/:deviceId/maintenance   { "action": "commission" | "ota_check" }  → 202 { requestId }
+GET  /api/devices/:deviceId/commission    → son DALI taraması (commission_result + at) | null
 ```
 
 Yalnızca tek cihaz. `ota_check` admin dışında 403. OTA koruması
@@ -1137,6 +1157,28 @@ Yeni tablo yok; `fault_events` + `d4i_telemetry` üzerinden hesaplanır.
 - Cihazlar **bugünkü** bölgelerinde raporlanır (taşınan cihazın geçmişi yeni
   bölgesine yazılır). `d4i_telemetry` 90 gün saklanır (`lib/retention.ts`);
   rapor dönemi (≤90 gün) tam olarak bu süreye eşittir.
+
+### Sistem tanılama (yalnızca admin)
+
+Admin sayfasında (`/admin`) "Keşfedilen ağ geçitleri"nin ardından `#tanilama`
+bölümü (`admin/SystemDiagnostics.tsx`): "Cihaz protokolü" (`GET
+/api/admin/binproto`: binary gönderen cihaz / işlenen paket, alan tablosu alarmı,
+JSON gönderen eski firmware, 24 sa bozuk paket, ret sayaçları, son retler) ve
+"Bölge senkronu" (`GET /api/admin/zone-sync`: mod, durum sayıları, hata veren
+cihazlar, kural dışı slug'lar, senkron dışı cihazlar). İkisi de sunucu
+belleğinde, açılıştan beri. Sorun varken sayfa üstünde tek satırlık bant
+(`DiagnosticsBanner`). Sorun kuralı tek yerde, saf: `admin/diagnostics.ts`
+(alarm = veri işlenmiyor: alan tablosu uyuşmazlığı, JSON gönderen cihaz; uyarı =
+bozuk paket, senkron hatası, kural dışı slug; yanıtsız cihaz sorun değil).
+Ret etiketleri `lib/binproto/outcomes.ts`. Veri `useSystemDiagnostics` ile tek
+yerden çekilir (30 sn + sekme öne gelince). Test: `npm run check:diagnostics`.
+
+```
+GET /api/admin/devices/:mac/protocol   # tek cihaz: son geçerli paket, son ret + nedeni, JSON gönderiyor mu
+```
+
+Cihaz modalı → Bakım (admin) "Protokol" satırı bunu gösterir: reddedilen
+paketin cihazı panelde yalnızca bağlantısız görünür, nedeni burada okunur.
 
 ### Cihaz kayıtları (yalnızca admin)
 
@@ -1272,6 +1314,8 @@ CREATE TABLE devices (
   gateway_id    VARCHAR(100),   -- bağlı gateway (GW_ID, mantıksal ref; nodes / health'ten)
   master_on     BOOLEAN,        -- "Tüm cihaz" son komut snapshot'ı (0016_device_master);
   master_brightness INTEGER,    --   NULL = hiç komut almadı → panel bölge snapshot'ına düşer
+  last_commission JSONB,        -- son DALI taraması sonucu (commission_result; 0021_device_commission)
+  last_commission_at TIMESTAMPTZ,
   created_at    TIMESTAMPTZ DEFAULT NOW()
 );
 ```
@@ -1476,6 +1520,8 @@ CREATE INDEX idx_fault_events_open ON fault_events(device_id, channel, resolved_
 > Komut hataları cihaz seviyesine (`channel = NULL`) yazılır; yanıt hangi
 > lambaya ait olduğunu taşımaz. Sonraki `{"status":"ok"}` yanıtı açık komut
 > hatasını kapatır (`devices.last_error` ile aynı semantik).
+> `offline` kaydının `detail`'i bağlantısız nedenidir (`no_response` …);
+> epizot açıkken neden değişse de güncellenmez.
 
 ### `commands`
 
@@ -1616,7 +1662,7 @@ MQTT_ZONE_SYNC=
 13. **`Meven:all/cmd` yalnızca admin'in global komutudur.** Müşteri "Tüm Sistem"i müşterinin cihazlarının MAC topic'lerine fanout'tur.
 14. **Bölge slug'ı rezerv listesine takılmaz ve asla yeniden kullanılmaz** (`isReservedZoneSlug`, `retired_zone_slugs`, `lib/zoneSlug.ts → allocateZoneSlug`).
 15. **Sahiplik değiştiren her CRUD `refreshTenancy()`'yi yanıt dönmeden bekler** (bölge/cihaz/müşteri/kullanıcı). Aksi halde sonraki istek eski sahipliği görür.
-16. **Mobil uygulamada kontrat kopyaları var.** Flutter uygulaması şu dosyaların Dart karşılıklarını taşır: `lib/effects.ts`, `lib/deviceErrors.ts`, `lib/faults.ts`, `lib/d4i.ts`, `app/_lib/deviceHealth.ts` (`isOnline` → `DeviceView.onlineWindowMs ?? 3 dk`), `app/_lib/alerts.ts`, `lib/auth/roles.ts`, `app/_lib/selection.ts` (toplu kontrol), `app/_lib/poles.ts` (`poleState`, `parseCoordinatePair`, `inTurkey`). Mobil zamanlama ekranı yapılırsa `lib/scheduleTime.ts` + `lib/sun.ts` de kopyalanır (önizleme; asıl hesap sunucuda). Bunlardan biri değişirse mobildeki `lib/contracts/` karşılığı da güncellenmeli. API yanıt şekli değişikliği de mobili kırar. Mobil müşteriye yönelik olduğu için katalogların **sade** metinlerini (`plain`, `plainLabel`) kullanmalı. Gateway alanları (`GatewayView.fields`, `typeLabel`) sunucuda role göre hazırlandığı için `lib/gateways.ts`'in kopyası gerekmez; mobil gateway durumunu gösterecekse yalnızca `gatewayState` (`GatewayView.onlineWindowMs ?? 2 dk` + LWT) kopyalanmalı.
+16. **Mobil uygulamada kontrat kopyaları var.** Flutter uygulaması şu dosyaların Dart karşılıklarını taşır: `lib/effects.ts`, `lib/deviceErrors.ts`, `lib/faults.ts`, `lib/d4i.ts`, `app/_lib/deviceHealth.ts` (`isOnline` → `DeviceView.onlineWindowMs ?? 3 dk`), `app/_lib/alerts.ts`, `lib/auth/roles.ts`, `app/_lib/selection.ts` (toplu kontrol), `app/_lib/poles.ts` (`poleState`, `parseCoordinatePair`, `inTurkey`). Mobil zamanlama ekranı yapılırsa `lib/scheduleTime.ts` + `lib/sun.ts` de kopyalanır (önizleme; asıl hesap sunucuda). Bunlardan biri değişirse mobildeki `lib/contracts/` karşılığı da güncellenmeli (eklemeli değişiklikler, örn. `daliStatusFlags`, `offlineReasonText`, `faultDescription`'ın isteğe bağlı `detail`'i, mobil için isteğe bağlıdır). API yanıt şekli değişikliği de mobili kırar. Mobil müşteriye yönelik olduğu için katalogların **sade** metinlerini (`plain`, `plainLabel`) kullanmalı. Gateway alanları (`GatewayView.fields`, `typeLabel`) sunucuda role göre hazırlandığı için `lib/gateways.ts`'in kopyası gerekmez; mobil gateway durumunu gösterecekse yalnızca `gatewayState` (`GatewayView.onlineWindowMs ?? 2 dk` + LWT) kopyalanmalı.
 17. **OTA (`ota_check`) asla toplu gönderilmez.** Aynı anda indiren cihazlar Thread ağını tıkıyor ve indirmeler yarıda kalıyor (firmware ekibinin saha notu). Bakım komutları yalnızca `Meven:<MAC>/cmd`'ye gider; aynı bölgede art arda OTA `lib/otaGuard.ts` ile 409'a takılır. Toplu güncelleme gerekiyorsa cihaz cihaz, arada birkaç dakika.
 18. **Gateway mesajı paket sürüm baytıyla ayrılır.** Ağ geçitleri yalnızca binary basar, ilk bayt 0x03 (lamba 0x01). `decodeBinUplink` 0x03'ü `handleBrUplink`'e verir; kayıtlı gateway kimliğinden gelen 0x01 paketi atılır (cihaz yoluna girmez). Gateway'e lamba / zone komutu gitmez; yalnızca `report_now` ve `ota_check` (`publishGatewayCommand`).
 19. **Binary alan tablosu OTA'dan önce güncellenir.** `src/lib/binproto/fields.ts` (lamba, 0x01) ve `brFields.ts` (Border Router, 0x03) firmware'in `msg_fields.h` kopyalarıdır; iki tablo ayrıdır (aynı kod farklı anlam taşıyabilir); tanımsız alanlı paket atılır (cihaz panelde görünmez). Mevcut bir alanın kodu/boyu/anlamı değişmez. Bkz. "Binary protokol v1".

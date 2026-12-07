@@ -283,6 +283,10 @@ export const devices = pgTable("devices", {
   poleId: uuid("pole_id")
     .unique()
     .references(() => poles.id, { onDelete: "set null" }),
+  // Son DALI taraması sonucu (binary commission_result): bulunan adresler,
+  // tetikleyici, süre. Tarama başına tek UPDATE; NULL = hiç sonuç gelmedi.
+  lastCommission: jsonb("last_commission").$type<Record<string, unknown>>(),
+  lastCommissionAt: timestamp("last_commission_at", { withTimezone: true }),
   createdAt: timestamp("created_at", { withTimezone: true }).defaultNow(),
 });
 

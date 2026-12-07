@@ -223,7 +223,7 @@ export function ResolvedFaultRows({
 function ResolvedFaultRow({ record: h, showZone }: { record: FaultRecord; showZone: boolean }) {
   const technical = useTechnical();
   const warn = isWarningCode(h.code);
-  const text = faultDescription(h.code, technical);
+  const text = faultDescription(h.code, technical, h.detail);
   const duration = new Date(h.resolvedAt!).getTime() - new Date(h.startedAt).getTime();
   return (
     <div className="flex flex-col gap-2 border-b border-border px-5 py-4 last:border-b-0 sm:px-[22px]">

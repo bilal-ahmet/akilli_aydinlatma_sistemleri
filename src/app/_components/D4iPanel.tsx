@@ -13,9 +13,11 @@ import {
   faultKeyNote,
   faultLabel,
   isFlagActive,
+  offlineReasonText,
   type FaultKey,
 } from "@/lib/faults";
 import {
+  daliStatusFlags,
   pickBool,
   pickNumber,
   pickString,
@@ -247,7 +249,10 @@ function PlainSummary({ r, ledTemp }: { r: D4iSnapshot; ledTemp: Reading | null 
 /** Şu an süren arızaların sade adları (armatür, sürücü ünitesi, LED). */
 function activeFaultLabels(r: D4iSnapshot): string[] {
   const out: string[] = [];
-  if (r.online === false) out.push(faultLabel("offline", false));
+  if (r.online === false) {
+    const reason = offlineReasonText(r.offlineReason, false);
+    out.push(reason ? `${faultLabel("offline", false)} — ${reason}` : faultLabel("offline", false));
+  }
   if (r.lampFailure) out.push(faultLabel("lamp_failure", false));
   const blocks = [
     ["driver", r.raw?.d4i?.driver, DRIVER_FAULTS],
@@ -456,12 +461,22 @@ function DetailRow({ label, value }: { label: string; value: string | null }) {
  *
  * `<details>` kullanılıyor: state yok, klavye/erişilebilirlik tarayıcıdan gelir.
  */
-function TechnicalDetail({ snapshot }: { snapshot: D4iSnapshot }) {
-  const d4i = snapshot.raw?.d4i;
-  if (!d4i) return null;
+/** DALI sorgusunun üç durumlu yanıtı: evet / hayır / yanıt yok (null). */
+const tri = (v: boolean | null) => (v === null ? null : v ? "evet" : "hayır");
 
-  const drv = d4i.driver;
-  const led = d4i.led;
+function TechnicalDetail({ snapshot }: { snapshot: D4iSnapshot }) {
+  // Bağlantısız armatürde d4i bloğu yoktur; durum satırları yine gösterilir.
+  const d4i = snapshot.raw?.d4i;
+
+  const drv = d4i?.driver;
+  const led = d4i?.led;
+  const flags = daliStatusFlags(snapshot.statusByte);
+  const statusText =
+    snapshot.statusByte === null
+      ? null
+      : `0x${snapshot.statusByte.toString(16).toUpperCase().padStart(2, "0")}${
+          flags === null ? " (bilinmiyor)" : flags.length > 0 ? ` — ${flags.join(" · ")}` : " — bayrak yok"
+        }`;
 
   const status = pickString(led, "measurement_status");
   const rawVoltage = pickNumber(led, "voltage_reported_v");
@@ -476,8 +491,8 @@ function TechnicalDetail({ snapshot }: { snapshot: D4iSnapshot }) {
   const bankVer = pickNumber(d4i as D4iBlock, "bank_206_version");
   const drvVer = pickNumber(drv, "bank_version");
   const ledVer = pickNumber(led, "bank_version");
-  const energyScale = d4i.energy?.scale_exponent;
-  const powerScale = d4i.power?.scale_exponent;
+  const energyScale = d4i?.energy?.scale_exponent;
+  const powerScale = d4i?.power?.scale_exponent;
 
   /** "1,8 V (doğrulanamadı)" — ham değerin neden ana ekranda olmadığını söyler. */
   const rawWithReason = (
@@ -516,6 +531,10 @@ function TechnicalDetail({ snapshot }: { snapshot: D4iSnapshot }) {
     .join(" · ");
 
   const rows: Array<[string, string | null]> = [
+    ["Bağlantısız nedeni", snapshot.online === false ? offlineReasonText(snapshot.offlineReason, true) : null],
+    ["DALI durum baytı", statusText],
+    ["Ark gücü açık (QUERY LAMP POWER ON)", tri(snapshot.lampPowerOn)],
+    ["Sürücü mevcut (QUERY CONTROL GEAR)", tri(snapshot.controlGearPresent)],
     ["Ölçüm durumu", status ? reasonLabel(status) : null],
     ["Ham LED gerilimi", rawWithReason(rawVoltage, "V", "voltage_implausibility_reason")],
     ["Ham LED akımı", rawWithReason(rawCurrent, "A", "current_implausibility_reason", tr3)],
@@ -707,6 +726,7 @@ export function D4iPanel({
                   {technical && r.online === false ? (
                     <span className="rounded-md bg-danger/15 px-2 py-0.5 text-xs font-semibold text-danger">
                       çevrimdışı
+                      {r.offlineReason ? `: ${offlineReasonText(r.offlineReason, true)}` : ""}
                     </span>
                   ) : null}
                   {technical && r.lampFailure ? (

@@ -148,6 +148,13 @@
       "when": 1795787627489,
       "tag": "0020_gateway_location",
       "breakpoints": true
+    },
+    {
+      "idx": 21,
+      "version": "7",
+      "when": 1796670807292,
+      "tag": "0021_device_commission",
+      "breakpoints": true
     }
   ]
 }

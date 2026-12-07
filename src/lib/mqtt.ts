@@ -63,6 +63,7 @@ import {
   type Action,
   commandAckSchema,
   type CommandAck,
+  type CommissionResult,
   type D4iPeriodic,
   type DeviceHealth,
   type MaintenanceAction,
@@ -243,7 +244,35 @@ async function routeUplink(mac: string, suffix: UplinkSuffix, json: unknown): Pr
   }
   if (uplink.kind === "ignored") return;
   if (uplink.kind === "d4i") return handleD4i(mac, uplink.data, json);
+  if (uplink.kind === "commission") return handleCommission(mac, uplink.data);
   return handleAck(mac, uplink.data);
+}
+
+/**
+ * DALI taraması sonucu (commission_result): tarama komutundan sonra ve cihaz
+ * açılışında gelir. Son sonuç cihaz satırına yazılır (tek UPDATE; kayıtsız MAC'te
+ * satır yoksa hiçbir şey yazılmaz) ve Bakım sekmesine canlı yayınlanır. Bulunan
+ * lambalar ayrıca d4i_periodic raporlarıyla `fixtures`'a düşer.
+ */
+async function handleCommission(mac: string, c: CommissionResult): Promise<void> {
+  const now = new Date();
+  try {
+    const { device } = await touchDevice(mac, now, {
+      lastCommission: c as Record<string, unknown>,
+      lastCommissionAt: now,
+    });
+    if (!device) return;
+  } catch (err) {
+    console.error(`[mqtt] tarama sonucu yazılamadı (${mac}):`, err instanceof Error ? err.message : err);
+    return;
+  }
+  emitLiveEvent({
+    deviceId: mac,
+    status: "ok",
+    kind: "commission",
+    commission: c,
+    at: now.toISOString(),
+  });
 }
 
 /**
@@ -265,6 +294,8 @@ async function touchDevice(
       | "gatewayId"
       | "healthIntervalS"
       | "reportIntervalS"
+      | "lastCommission"
+      | "lastCommissionAt"
     >
   >,
 ) {
@@ -401,10 +432,14 @@ async function handleD4i(mac: string, d: D4iPeriodic, raw: unknown): Promise<voi
   }
 
   // 3) Arıza geçmişi: yalnızca durum değiştiğinde satır açılır/kapanır.
+  // Bağlantısız kaydına nedeni (no_response …) eklenir; epizot açıkken
+  // değişmez (syncFaultEvents yalnızca durum değişiminde yazar).
   await syncFaultEvents(
     mac,
     ch,
-    faultCodes.map((code) => ({ code })),
+    faultCodes.map((code) =>
+      code === "offline" && d.error ? { code, detail: d.error.slice(0, 300) } : { code },
+    ),
     now,
   );
 

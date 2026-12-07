@@ -152,3 +152,37 @@ const REASONS: Record<string, string> = {
 export function reasonLabel(code: string): string {
   return REASONS[code] ?? code;
 }
+
+// ── DALI durum baytı (IEC 62386 QUERY STATUS) ─────────────────
+
+/** Durum baytı bitleri: tek kaynak (lib/faults.ts arıza bitlerini buradan okur). */
+export const DALI_STATUS_BITS = {
+  gearFailure: 0x01,
+  lampFailure: 0x02,
+  lampArcPowerOn: 0x04,
+  limitError: 0x08,
+  fadeRunning: 0x10,
+  resetState: 0x20,
+  missingShortAddress: 0x40,
+  powerFailure: 0x80,
+} as const;
+
+const DALI_STATUS_LABELS: ReadonlyArray<readonly [number, string]> = [
+  [DALI_STATUS_BITS.gearFailure, "sürücü arızası"],
+  [DALI_STATUS_BITS.lampFailure, "lamba arızası"],
+  [DALI_STATUS_BITS.lampArcPowerOn, "ark gücü açık"],
+  [DALI_STATUS_BITS.limitError, "limit hatası (seviye sınır dışı)"],
+  [DALI_STATUS_BITS.fadeRunning, "fade sürüyor"],
+  [DALI_STATUS_BITS.resetState, "reset durumunda"],
+  [DALI_STATUS_BITS.missingShortAddress, "kısa adres yok"],
+  [DALI_STATUS_BITS.powerFailure, "güç kesintisi sonrası (komut bekleniyor)"],
+];
+
+/**
+ * Durum baytında etkin bitlerin teknik adları (yalnızca admin "Teknik detay").
+ * 255 (MASK) bilinmiyor demektir → null. Hiç bit yoksa boş dizi.
+ */
+export function daliStatusFlags(byte: number | null | undefined): string[] | null {
+  if (typeof byte !== "number" || !Number.isInteger(byte) || byte < 0 || byte > 254) return null;
+  return DALI_STATUS_LABELS.filter(([bit]) => (byte & bit) !== 0).map(([, label]) => label);
+}

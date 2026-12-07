@@ -1,6 +1,6 @@
 import type { D4iPeriodic } from "@/types/lighting";
 import { flagToBool } from "@/types/lighting";
-import { pickNumber, type D4iBlock } from "@/lib/d4i";
+import { DALI_STATUS_BITS, pickNumber, type D4iBlock } from "@/lib/d4i";
 
 /**
  * Arıza kataloğu — TEK kaynak. Hem D4i panelindeki rozetler, hem arıza
@@ -209,15 +209,44 @@ const DESCRIPTIONS: Record<string, { technical: FaultText; plain: FaultText }> =
   },
 };
 
-/** Arızanın açıklaması; katalogda yoksa null. */
-export function faultDescription(code: string, technical = true): FaultText | null {
+/**
+ * Armatür bağlantısız (`online: false`) raporunun nedeni — d4i_periodic `error`
+ * (firmware ERRORS enum'u). `fault_events.detail`'e yazılır.
+ */
+const OFFLINE_REASONS: Record<string, { technical: string; plain: string }> = {
+  no_response: { technical: "DALI yanıt yok (no_response)", plain: "Haberleşme hattı yanıt vermiyor (bağlantı kopuk)" },
+  bank0_unreadable: {
+    technical: "Bank 0 okunamadı (bank0_unreadable)",
+    plain: "Armatür bilgileri okunamıyor",
+  },
+  bank_not_implemented: {
+    technical: "Sürücü D4i bankını desteklemiyor (bank_not_implemented)",
+    plain: "Armatür ölçüm bilgisi göndermiyor",
+  },
+};
+
+/** Bağlantısız nedeninin okunur metni; tanınmayan değer yutulmaz, ham döner. */
+export function offlineReasonText(reason: string | null | undefined, technical = true): string | null {
+  if (!reason) return null;
+  const r = OFFLINE_REASONS[reason];
+  return r ? r[technical ? "technical" : "plain"] : reason;
+}
+
+/**
+ * Arızanın açıklaması; katalogda yoksa null. `detail` verilirse koda özgü
+ * ayrıntı eklenir (şimdilik yalnızca `offline` → bağlantısız nedeni).
+ */
+export function faultDescription(code: string, technical = true, detail?: string | null): FaultText | null {
   const d = DESCRIPTIONS[code];
-  return d ? d[technical ? "technical" : "plain"] : null;
+  if (!d) return null;
+  const text = d[technical ? "technical" : "plain"];
+  const reason = code === "offline" ? offlineReasonText(detail, technical) : null;
+  return reason ? { what: `${text.what} Neden: ${reason}.` } : text;
 }
 
 /** DALI durum baytı bitleri (IEC 62386 QUERY STATUS). */
-const STATUS_BIT_GEAR_FAILURE = 0x01;
-const STATUS_BIT_LAMP_FAILURE = 0x02;
+const STATUS_BIT_GEAR_FAILURE = DALI_STATUS_BITS.gearFailure;
+const STATUS_BIT_LAMP_FAILURE = DALI_STATUS_BITS.lampFailure;
 
 /**
  * Bir D4i raporunda O AN aktif olan arıza kodları. Arıza geçmişi, lamba

@@ -1,12 +1,17 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import type { DeviceView } from "@/app/_lib/types";
+import type { CommissionView, DeviceView } from "@/app/_lib/types";
 import type { LiveEvent, MaintenanceAction, OtaStatus } from "@/types/lighting";
 import { useLiveStatus } from "@/app/_lib/useLiveStatus";
 import { useApi, usePanel } from "@/app/_lib/panel";
 import { useNow } from "@/app/_lib/useNow";
 import { formatDuration } from "@/app/_lib/format";
+import { formatAgo } from "@/app/_lib/deviceHealth";
+import { lampName } from "@/app/_lib/selection";
+import { useReconcile } from "@/app/_lib/useReconcile";
+import { binOutcomeLabel } from "@/lib/binproto/outcomes";
+import type { BinProtoDeviceView } from "@/lib/binUplink";
 import { describeDeviceError, type DeviceErrorInfo } from "@/lib/deviceErrors";
 import { Modal } from "./Modal";
 import { DeviceZoneSync } from "./DeviceZoneSync";
@@ -165,6 +170,121 @@ function DownloadProgress({
   );
 }
 
+const COMMISSION_TRIGGER_LABEL: Record<string, { technical: string; plain: string }> = {
+  boot: { technical: "cihaz açılışı (boot)", plain: "cihaz açılışında" },
+  mqtt: { technical: "panel isteği (mqtt)", plain: "panelden istendi" },
+  auto: { technical: "otomatik (auto)", plain: "otomatik" },
+  unknown: { technical: "bilinmiyor", plain: "" },
+};
+
+/**
+ * Son DALI taraması sonucu. Müşteri: kaç armatür bulundu + adları. Admin ek
+ * olarak kanal numaraları, tekrar kontrol edilenler, tetikleyici, süre ve RX
+ * boşta seviyesi (DALI hattı boşta gerilim seviyesi) görür.
+ */
+function CommissionSummary({
+  result,
+  lamps,
+  technical,
+  now,
+}: {
+  result: CommissionView;
+  lamps: DeviceView["lamps"];
+  technical: boolean;
+  now: number | null;
+}) {
+  const addresses = result.addresses ?? [];
+  const count = result.count ?? addresses.length;
+  const nameOf = (ch: number) => {
+    const lamp = lamps.find((l) => l.channel === ch);
+    return lamp ? lampName(lamp) : `Armatür ${ch}`;
+  };
+  const trigger = result.trigger ? COMMISSION_TRIGGER_LABEL[result.trigger] : undefined;
+  const triggerText = technical ? (trigger?.technical ?? result.trigger) : trigger?.plain;
+  const rechecked = result.rechecked ?? [];
+
+  return (
+    <div className="mt-3 rounded-lg border border-border bg-panel px-3 py-2.5 text-sm">
+      <p className="flex flex-wrap items-baseline gap-x-2">
+        <span className="font-semibold text-text">Son tarama</span>
+        <span className="text-xs text-muted">
+          {formatAgo(result.at, now)}
+          {triggerText ? ` · ${triggerText}` : ""}
+        </span>
+      </p>
+      <p className="mt-1 text-ink-2">
+        {count === 0
+          ? "Armatür bulunamadı."
+          : `${count} armatür bulundu${
+              addresses.length > 0 ? `: ${addresses.map((ch) => (technical ? `ch${ch}` : nameOf(ch))).join(", ")}` : "."
+            }`}
+      </p>
+      {technical ? (
+        <p className="mt-1 font-mono text-xs text-muted">
+          {[
+            rechecked.length > 0 ? `tekrar kontrol: ${rechecked.map((ch) => `ch${ch}`).join(", ")}` : null,
+            typeof result.duration_ms === "number" ? `süre ${formatDuration(result.duration_ms)}` : null,
+            typeof result.rx_idle_level === "number"
+              ? `RX boşta seviyesi ${result.rx_idle_level}${result.rx_idle_changed ? " (değişti)" : ""}`
+              : null,
+          ]
+            .filter(Boolean)
+            .join(" · ") || "—"}
+        </p>
+      ) : null}
+    </div>
+  );
+}
+
+/**
+ * Cihazın binary protokol durumu (admin): paketleri işleniyor mu, son paket
+ * neden reddedildi, eski (JSON) firmware mi. Reddedilen paketin cihazı panelde
+ * yalnızca "bağlantısız" görünür; nedeni burada okunur.
+ */
+function ProtocolStatus({ view, now }: { view: BinProtoDeviceView | null; now: number | null }) {
+  if (!view) return <span className="text-muted">—</span>;
+  const { device: d, jsonRejected: j } = view;
+  if (j) {
+    return (
+      <span className="text-danger">
+        Eski firmware: JSON gönderiyor, işlenmiyor
+        <span className="ml-2 text-xs text-muted">
+          son mesaj {formatAgo(j.lastAt, now)} · {j.count} mesaj · /{j.topic}
+        </span>
+      </span>
+    );
+  }
+  if (!d) {
+    return (
+      <span className="text-muted">Sunucu açılışından ({formatAgo(view.since, now)}) beri paket gelmedi</span>
+    );
+  }
+  const rejectedLast =
+    d.lastReject !== null && (d.lastValidAt === null || Date.parse(d.lastReject.at) >= Date.parse(d.lastValidAt));
+  if (rejectedLast && d.lastReject) {
+    return (
+      <span className="flex flex-col gap-0.5">
+        <span className="text-danger">
+          Son paket reddedildi: {binOutcomeLabel(d.lastReject.outcome)}
+          <span className="ml-2 text-xs text-muted">{formatAgo(d.lastReject.at, now)}</span>
+        </span>
+        <span className="font-mono text-xs break-words text-muted">{d.lastReject.detail}</span>
+      </span>
+    );
+  }
+  return (
+    <span className="text-ink-2">
+      Son geçerli paket {formatAgo(d.lastValidAt, now)}
+      <span className="ml-2 text-xs text-muted">
+        {d.frames.toLocaleString("tr-TR")} paket
+        {d.lastReject
+          ? ` · son ret: ${binOutcomeLabel(d.lastReject.outcome)}, ${formatAgo(d.lastReject.at, now)}`
+          : ""}
+      </span>
+    </span>
+  );
+}
+
 type HealthState = {
   firmwareVersion: string | null;
   resetReason: string | null;
@@ -198,6 +318,37 @@ export function DeviceMaintenance({
     ota: device.ota,
     healthAt: device.healthAt,
   });
+  // Son tarama: sekme açılınca bir kez istenir, sonrası SSE (kind:"commission").
+  const [commission, setCommission] = useState<CommissionView | null>(null);
+  useEffect(() => {
+    if (!canScan) return;
+    let cancelled = false;
+    fetch(api(`/api/devices/${deviceId}/commission`))
+      .then((r) => (r.ok ? r.json() : null))
+      .then((j) => {
+        // SSE'den daha yeni bir sonuç geldiyse ezme.
+        if (!cancelled && j?.data) setCommission((c) => c ?? (j.data as CommissionView));
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [api, canScan, deviceId]);
+  const [protocol, setProtocol] = useState<BinProtoDeviceView | null>(null);
+  // Protokol durumu yalnızca admin'e (uç authorizeAdmin); 30 sn'de bir + sekme öne gelince.
+  const loadProtocol = useCallback(() => {
+    if (!canOta) return;
+    fetch(`/api/admin/devices/${deviceId}/protocol`)
+      .then((r) => (r.ok ? r.json() : null))
+      .then((j) => {
+        if (j?.data) setProtocol(j.data as BinProtoDeviceView);
+      })
+      .catch(() => {});
+  }, [canOta, deviceId]);
+  useEffect(() => {
+    loadProtocol();
+  }, [loadProtocol]);
+  useReconcile(loadProtocol);
   // OTA isteği kabul edildiğinde cihazın sürümü — değişirse güncelleme bitti.
   const [otaFrom, setOtaFrom] = useState<string | null>(null);
   // Bu indirmenin ilk ve son ölçümü (hız / kalan süre). Bayt geri giderse ya da
@@ -240,6 +391,12 @@ export function DeviceMaintenance({
   const onLive = useCallback(
     (e: LiveEvent) => {
       if (e.deviceId !== deviceId) return;
+      if (e.kind === "commission") {
+        if (e.commission) setCommission({ ...e.commission, at: e.at });
+        // Sonuç geldi: "tarama başladı" yerine sonuç bloğu görünür.
+        if (phases.commission.kind === "accepted") setPhase("commission", { kind: "idle" });
+        return;
+      }
       if (e.kind === "health") {
         const o = e.ota;
         const bytes = o?.download_bytes ?? null;
@@ -275,7 +432,7 @@ export function DeviceMaintenance({
       if (e.requestId && e.requestId !== phase.requestId) return;
       applyAck(action, e);
     },
-    [deviceId, phases, applyAck],
+    [deviceId, phases, applyAck, setPhase],
   );
   useLiveStatus(onLive);
 
@@ -357,6 +514,9 @@ export function DeviceMaintenance({
                 : "Tarama başladı. Bulunan armatürler yaklaşık 30 saniye içinde Kontrol sekmesinde görünecek."
             }
           />
+          {commission && phases.commission.kind !== "waiting" ? (
+            <CommissionSummary result={commission} lamps={device.lamps} technical={technical} now={now} />
+          ) : null}
         </section>
       ) : null}
 
@@ -461,6 +621,11 @@ export function DeviceMaintenance({
                 </dd>
               </>
             ) : null}
+
+            <dt className="text-muted">Protokol</dt>
+            <dd className="min-w-0">
+              <ProtocolStatus view={protocol} now={now} />
+            </dd>
 
             <dt className="text-muted">Sağlık mesajı</dt>
             <dd className="text-ink-2">

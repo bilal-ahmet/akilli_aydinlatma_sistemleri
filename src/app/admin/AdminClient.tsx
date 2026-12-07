@@ -11,6 +11,8 @@ import type { Action } from "@/types/lighting";
 import { CustomerForm, type CustomerFormValues } from "./CustomerForm";
 import { DiscoveredGateways } from "./DiscoveredGateways";
 import { MapUsage } from "./MapUsage";
+import { DiagnosticsBanner, SystemDiagnostics, useSystemDiagnostics } from "./SystemDiagnostics";
+import { useNow } from "@/app/_lib/useNow";
 
 function formatPower(w: number | null): string {
   if (w === null) return "—";
@@ -53,6 +55,8 @@ export function AdminClient({ initialCustomers }: { initialCustomers: CustomerOv
       .catch(() => {});
   }, []);
   useReconcile(refresh);
+  const diagnostics = useSystemDiagnostics();
+  const now = useNow(15_000);
 
   const filtered = useMemo(() => {
     const q = query.trim().toLocaleLowerCase("tr");
@@ -146,6 +150,9 @@ export function AdminClient({ initialCustomers }: { initialCustomers: CustomerOv
           </div>
         ))}
       </section>
+
+      {/* Protokol / bölge senkronu sorunu varken: tek satır, "Sistem tanılama"ya bağlantı. */}
+      <DiagnosticsBanner data={diagnostics} />
 
       {/* Müşteriler */}
       <section aria-label="Müşteriler">
@@ -260,6 +267,8 @@ export function AdminClient({ initialCustomers }: { initialCustomers: CustomerOv
           .map((c) => ({ slug: c.slug, name: c.name }))
           .sort((a, b) => a.name.localeCompare(b.name, "tr"))}
       />
+
+      <SystemDiagnostics data={diagnostics} now={now} />
 
       <MapUsage />
       {/* Global komut — tüm müşteriler (Meven:all/cmd) */}

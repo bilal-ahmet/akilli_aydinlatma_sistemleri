@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 import type { FaultEvent } from "@/app/_lib/types";
 import { formatDateTime, formatDuration } from "@/app/_lib/format";
 import { useTechnical } from "@/app/_lib/panel";
-import { faultLabel } from "@/lib/faults";
+import { faultLabel, offlineReasonText } from "@/lib/faults";
 import { describeDeviceError } from "@/lib/deviceErrors";
 
 /**
@@ -18,6 +18,9 @@ function describe(e: FaultEvent, technical: boolean): { title: string; cause: st
   if (e.code.startsWith("command") && e.detail) {
     const info = describeDeviceError(e.detail, { technical });
     return { title: info.title, cause: info.cause };
+  }
+  if (e.code === "offline" && e.detail) {
+    return { title: faultLabel(e.code, technical), cause: offlineReasonText(e.detail, technical) };
   }
   return { title: faultLabel(e.code, technical), cause: technical ? e.detail : null };
 }

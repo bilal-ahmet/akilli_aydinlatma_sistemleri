@@ -10,12 +10,13 @@ import type {
 import { gatewayOnlineWindowMs, gatewayTypeLabel, summarizeGateway } from "@/lib/gateways";
 import type { BrNeighbor, BrRoute } from "@/lib/binproto/brToJson";
 import type { CustomerUser } from "@/types/admin";
-import { deviceHealthSchema } from "@/types/lighting";
+import { commissionResultSchema, deviceHealthSchema } from "@/types/lighting";
 import type { CustomerRole } from "@/lib/auth/roles";
 import { onlineWindowMs } from "@/lib/deviceWindows";
 import type {
   Zone,
   ZoneStatus,
+  CommissionView,
   DeviceView,
   Fixture,
   D4iSnapshot,
@@ -112,6 +113,13 @@ export function toDeviceView(row: {
     masterOn: row.masterOn ?? null,
     masterBrightness: row.masterBrightness ?? null,
   };
+}
+
+/** `devices.last_commission(_at)` → Bakım sekmesi görünümü; yoksa / bozuksa null. */
+export function toCommissionView(raw: unknown, at: Date | null): CommissionView | null {
+  if (!raw || !at) return null;
+  const p = commissionResultSchema.safeParse(raw);
+  return p.success ? { ...p.data, at: at.toISOString() } : null;
 }
 
 /** `poles` satırını (+ bölge, bağlı cihaz MAC'i) panel görünümüne çevirir. */
@@ -247,6 +255,11 @@ export function toD4iSnapshot(row: D4iTelemetryRow): D4iSnapshot {
     ledTemperatureC: row.ledTemperatureC,
     ledVoltageV: row.ledVoltageV,
     ledCurrentA: row.ledCurrentA,
+    statusByte: row.statusByte ?? null,
+    offlineReason:
+      row.online === false && typeof (row.raw as D4iRaw | null)?.error === "string"
+        ? (row.raw as D4iRaw).error!
+        : null,
     raw: (row.raw as D4iRaw | null) ?? null,
     recordedAt: row.recordedAt ? row.recordedAt.toISOString() : null,
   };

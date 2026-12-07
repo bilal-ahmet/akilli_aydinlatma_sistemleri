@@ -37,8 +37,8 @@
  * kabul edilir, etkisi yok.)
  *
  * `--json`: ESKİ firmware gibi /data ve /health'e JSON basar. Backend artık
- * JSON kabul etmez — yalnızca admin "Binary protokol" kartındaki "JSON
- * gönderen cihaz" uyarısını denemek içindir. Binary komuta "gecersiz json" döner.
+ * JSON kabul etmez — yalnızca admin "Sistem tanılama"daki "JSON gönderen
+ * cihaz" alarmını denemek içindir. Binary komuta "gecersiz json" döner.
  *
  * Dinamik bölge listesi (binary'de varsayılan açık): cihaz bölge + alt grup
  * slug'larını "NVS"te (bellekte) tutar; zone_add / zone_remove / zone_clear /
@@ -57,6 +57,11 @@
  *
  * Not: adres 0 bilerek `d4i_supported:false` raporlar (sahadaki örnekle aynı) —
  * dashboard'un D4i'siz sürücüyü de doğru gösterdiğini test etmek için.
+ *
+ * `--offline-ch <n> [--offline-reason no_response|bank0_unreadable|bank_not_implemented]`
+ * (binary): o adres `online:false` + nedenle raporlanır (armatür bağlantısız
+ * nedeni; arıza kaydı + D4i paneli). "commission" komutundan sonra binary
+ * COMMISSION_RESULT basılır (Bakım sekmesi "Son tarama").
  */
 import { config } from "dotenv";
 config({ path: ".env.local" });
@@ -69,6 +74,8 @@ import {
   COMMAND_ACTIONS,
   COMMAND_RESULT_NOT_ENOUGH_LAMPS,
   COMMAND_RESULT_TEXTS,
+  COMMISSION_TRIGGERS,
+  ERRORS,
   OTA_RESULTS,
   OTA_STATES,
   type EnumTable,
@@ -76,7 +83,18 @@ import {
 
 const RAW_ARGS = process.argv.slice(2);
 /** Değer alan bayraklar — değerleri konumsal argüman sayılmaz. */
-const VALUE_FLAGS = new Set(["--interval", "--health-interval", "--zones", "--partition", "--rloc", "--next-hop", "--cost", "--rssi"]);
+const VALUE_FLAGS = new Set([
+  "--interval",
+  "--health-interval",
+  "--zones",
+  "--partition",
+  "--rloc",
+  "--next-hop",
+  "--cost",
+  "--rssi",
+  "--offline-ch",
+  "--offline-reason",
+]);
 const ARGS = RAW_ARGS.filter((a, i) => !a.startsWith("--") && !VALUE_FLAGS.has(RAW_ARGS[i - 1]));
 const BIN = !RAW_ARGS.includes("--json");
 function flagSeconds(name: string): number | undefined {
@@ -102,6 +120,12 @@ const PARENT_RSSI = (() => {
   const i = RAW_ARGS.indexOf("--rssi");
   const v = i >= 0 ? Number(RAW_ARGS[i + 1]) : NaN;
   return Number.isInteger(v) && v < 0 && v >= -128 ? v : -62;
+})();
+/** Bağlantısız raporlanacak adres (online:false) ve nedeni (firmware ERRORS). */
+const OFFLINE_CH = flagNumber("--offline-ch", -1);
+const OFFLINE_REASON = (() => {
+  const i = RAW_ARGS.indexOf("--offline-reason");
+  return i >= 0 ? (RAW_ARGS[i + 1] ?? "no_response") : "no_response";
 })();
 /** RLOC16'nın child id bitleri 0 → router. */
 const THREAD_IS_ROUTER = (THREAD_RLOC & 0x1ff) === 0;
@@ -485,6 +509,16 @@ function publishD4i(address: number) {
   if (!s) return;
   const supported = address !== 0; // adres 0 → D4i'siz sürücü senaryosu
 
+  if (BIN && address === OFFLINE_CH) {
+    const size = publishBin("D4I_PERIODIC", [
+      ["ADDRESS", address],
+      ["ONLINE", 0],
+      ["ERROR", codeOf(ERRORS, OFFLINE_REASON) || 1],
+    ]);
+    console.log(`  → [bin ${size} B] d4i_periodic ch${address}: bağlantısız (${OFFLINE_REASON})`);
+    return;
+  }
+
   if (BIN) {
     const size = publishBin("D4I_PERIODIC", d4iBinFields(address, s, supported));
     console.log(
@@ -826,6 +860,19 @@ client.on("message", (topic, raw) => {
     }
     setTimeout(() => {
       console.log(added === undefined ? "  tarama bitti: yeni lamba yok" : `  tarama bitti: yeni lamba ch${added}`);
+      if (BIN) {
+        const found = [...channels.keys()].sort((a, b) => a - b);
+        const size = publishBin("COMMISSION_RESULT", [
+          ["COMMISSION_TRIGGER", codeOf(COMMISSION_TRIGGERS, "mqtt")],
+          ["COMMISSION_COUNT", found.length],
+          ["COMMISSION_ADDRESSES", found],
+          ["COMMISSION_RECHECKED", added === undefined ? [] : [added]],
+          ["COMMISSION_RX_IDLE_LEVEL", 1],
+          ["COMMISSION_RX_IDLE_CHANGED", 0],
+          ["COMMISSION_DURATION_MS", 1500],
+        ]);
+        console.log(`  → [bin ${size} B] commission_result: ${found.length} lamba (${found.join(", ")})`);
+      }
       for (const ch of channels.keys()) publishD4i(ch);
     }, 1500);
     return;
