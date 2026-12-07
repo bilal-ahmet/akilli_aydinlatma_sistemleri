@@ -229,6 +229,10 @@ export const otaStatusSchema = z
     busy: z.boolean().nullable().optional(),
     last_target_version: nstr,
     last_message: nstr,
+    // İndirme ilerlemesi (0xE8-0xEA); indirme yokken / eski firmware'de null.
+    download_percent: z.number().nullable().optional(),
+    download_bytes: z.number().nullable().optional(),
+    download_total_bytes: z.number().nullable().optional(),
   })
   .passthrough();
 export type OtaStatus = z.infer<typeof otaStatusSchema>;

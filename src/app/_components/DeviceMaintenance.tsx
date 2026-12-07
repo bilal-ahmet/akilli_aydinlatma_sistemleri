@@ -18,7 +18,8 @@ import { DeviceZoneSync } from "./DeviceZoneSync";
  *    adressiz yeni lambalara kanal verir; ışık seviyesi değişmez. Bulunan
  *    lambalar ~30 sn içinde d4i_periodic raporlarıyla listeye düşer.
  *  - Güncellemeyi kontrol et (`ota_check`): yalnızca admin. Yeni sürüm varsa
- *    cihaz indirip yeniden başlar. İlerleme `/health` mesajından okunur.
+ *    cihaz indirip yeniden başlar. İlerleme `/health` mesajından okunur
+ *    (`ota.download_percent / download_bytes / download_total_bytes`, SSE ile canlı).
  *
  * Cihazın `"ok"` yanıtı işin bittiği değil, isteğin KABUL edildiği anlamına
  * gelir. Yanıt, komutla gönderilen `id` (requestId) ile bu butona bağlanır.
@@ -94,6 +95,76 @@ function stateTone(state: string | null | undefined): string {
   return "bg-panel text-muted";
 }
 
+const kbFmt = new Intl.NumberFormat("tr-TR", { maximumFractionDigits: 1, minimumFractionDigits: 1 });
+const kb = (bytes: number) => `${kbFmt.format(bytes / 1024)} KB`;
+
+/** İndirme ilerlemesinin iki ucu: hız / kalan süre bu ikisinden hesaplanır. */
+type DownloadSample = { bytes: number; at: number };
+
+/**
+ * OTA indirme ilerlemesi: çubuk, yüzde, inen / toplam boyut. Hız ve kalan süre
+ * bu indirmede görülen ilk ve son sağlık mesajından tahmin edilir (en az iki
+ * ölçüm). Doğrulama aşamasında çubuk dolu gösterilir.
+ */
+function DownloadProgress({
+  ota,
+  first,
+  last,
+}: {
+  ota: OtaStatus;
+  first: DownloadSample | null;
+  last: DownloadSample | null;
+}) {
+  const total = ota.download_total_bytes ?? null;
+  const bytes = ota.download_bytes ?? null;
+  const verifying = ota.state === "verifying";
+  const rawPct =
+    ota.download_percent ?? (bytes !== null && total ? (bytes / total) * 100 : null);
+  const pct = verifying ? 100 : rawPct === null ? null : Math.max(0, Math.min(100, rawPct));
+
+  let rate: number | null = null; // bayt/sn
+  if (first && last && last.at > first.at && last.bytes > first.bytes) {
+    rate = (last.bytes - first.bytes) / ((last.at - first.at) / 1000);
+  }
+  const remainingMs =
+    !verifying && rate && total !== null && bytes !== null && total > bytes
+      ? ((total - bytes) / rate) * 1000
+      : null;
+
+  return (
+    <div className="flex flex-col gap-1.5">
+      <div
+        role="progressbar"
+        aria-label="İndirme ilerlemesi"
+        aria-valuemin={0}
+        aria-valuemax={100}
+        aria-valuenow={pct === null ? undefined : Math.round(pct)}
+        className="h-2 overflow-hidden rounded-full bg-track"
+      >
+        <div
+          className={`h-full rounded-full transition-[width] duration-700 ${verifying ? "bg-ok" : "bg-accent"} ${
+            pct === null ? "w-1/3 animate-pulse" : ""
+          }`}
+          style={pct === null ? undefined : { width: `${pct}%` }}
+        />
+      </div>
+      <p className="flex flex-wrap items-baseline gap-x-2 text-ink-2">
+        {pct !== null ? <span className="font-semibold text-text tabular-nums">%{Math.floor(pct)}</span> : null}
+        {bytes !== null && total ? (
+          <span className="tabular-nums">
+            {kb(bytes)} / {kb(total)}
+          </span>
+        ) : null}
+        {verifying ? <span className="text-xs text-muted">İndirme tamamlandı, doğrulanıyor</span> : null}
+        {rate ? <span className="text-xs text-muted tabular-nums">≈ {kb(rate)}/sn</span> : null}
+        {remainingMs !== null ? (
+          <span className="text-xs text-muted">· yaklaşık {formatDuration(remainingMs)} kaldı</span>
+        ) : null}
+      </p>
+    </div>
+  );
+}
+
 type HealthState = {
   firmwareVersion: string | null;
   resetReason: string | null;
@@ -129,6 +200,9 @@ export function DeviceMaintenance({
   });
   // OTA isteği kabul edildiğinde cihazın sürümü — değişirse güncelleme bitti.
   const [otaFrom, setOtaFrom] = useState<string | null>(null);
+  // Bu indirmenin ilk ve son ölçümü (hız / kalan süre). Bayt geri giderse ya da
+  // toplam değişirse yeni indirme sayılır.
+  const [dl, setDl] = useState<{ total: number | null; first: DownloadSample; last: DownloadSample } | null>(null);
 
   const timers = useRef<Map<MaintenanceAction, ReturnType<typeof setTimeout>>>(new Map());
   // POST yanıtı dönmeden gelen cihaz yanıtları (MQTT, HTTP'den hızlı olabilir).
@@ -167,6 +241,19 @@ export function DeviceMaintenance({
     (e: LiveEvent) => {
       if (e.deviceId !== deviceId) return;
       if (e.kind === "health") {
+        const o = e.ota;
+        const bytes = o?.download_bytes ?? null;
+        if (o?.state === "downloading" && bytes !== null) {
+          const total = o.download_total_bytes ?? null;
+          const sample = { bytes, at: Date.parse(e.at) || Date.now() };
+          setDl((d) =>
+            d && d.total === total && bytes >= d.last.bytes
+              ? { ...d, last: sample }
+              : { total, first: sample, last: sample },
+          );
+        } else if (o?.state !== "verifying") {
+          setDl(null);
+        }
         setHealth((h) => ({
           firmwareVersion: e.firmwareVersion ?? h.firmwareVersion,
           resetReason: h.resetReason,
@@ -305,7 +392,7 @@ export function DeviceMaintenance({
             </p>
           ) : null}
 
-          <dl className="mt-4 grid grid-cols-[auto_1fr] gap-x-4 gap-y-2 text-sm">
+          <dl className="mt-4 grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-2 text-sm">
             <dt className="text-muted">Firmware</dt>
             <dd className="font-mono text-text">{health.firmwareVersion ?? "—"}</dd>
 
@@ -337,6 +424,17 @@ export function DeviceMaintenance({
                 <span className="text-muted">—</span>
               )}
             </dd>
+
+            {health.ota &&
+            (health.ota.state === "downloading" || health.ota.state === "verifying") &&
+            (health.ota.download_percent != null || health.ota.download_bytes != null) ? (
+              <>
+                <dt className="text-muted">İndirme</dt>
+                <dd className="min-w-0">
+                  <DownloadProgress ota={health.ota} first={dl?.first ?? null} last={dl?.last ?? null} />
+                </dd>
+              </>
+            ) : null}
 
             {health.ota?.last_target_version ? (
               <>

@@ -496,6 +496,9 @@ karşılığı yoktur (Kural #17). Işık `ACTIONS`'ına girmez → snapshot'a d
 raporlarıyla (yeni kanal → `upsertFixture`), OTA ilerlemesi `/health` ile gelir.
 Tarama admin + manager, OTA yalnızca admin. UI: cihaz modalinin **Bakım**
 sekmesi (`_components/DeviceMaintenance.tsx`).
+İndirme sırasında health'teki `ota.download_percent / download_bytes /
+download_total_bytes` (0xE8-0xEA) Bakım sekmesinde ilerleme çubuğu olarak
+canlı gösterilir; hız ve kalan süre aynı indirmenin ilk ve son ölçümünden tahmin edilir.
 
 **Efekt komutu:** `{ "action": "efekt", "number": 10 }` — `number`
 1-tabanlı efekt sıra no, donmuş katalog `src/lib/effects.ts`. `channel` ile tek
