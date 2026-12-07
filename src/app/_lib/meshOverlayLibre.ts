@@ -71,7 +71,7 @@ export function attachMeshLibre(map: MLMap): MeshLayer {
         id: "mo-glow",
         type: "circle",
         source: GLOW,
-        paint: { "circle-color": "#ffc846", "circle-opacity": ["get", "opacity"], "circle-radius": glowRadius(glowLat) },
+        paint: { "circle-color": "#ffc846", "circle-opacity": ["coalesce", ["get", "opacity"], 0.3], "circle-radius": glowRadius(glowLat) },
       });
       map.addLayer({
         id: "mo-link-halo",
@@ -81,8 +81,8 @@ export function attachMeshLibre(map: MLMap): MeshLayer {
         layout: { "line-cap": "round", "line-join": "round" },
         paint: {
           "line-color": ["get", "halo"],
-          "line-width": ["+", ["get", "width"], 3],
-          "line-opacity": ["case", ["get", "dim"], 0, 0.85],
+          "line-width": ["+", ["coalesce", ["get", "width"], 2], 3],
+          "line-opacity": ["case", ["==", ["get", "dim"], true], 0, 0.85],
         },
       });
       map.addLayer({
@@ -93,8 +93,8 @@ export function attachMeshLibre(map: MLMap): MeshLayer {
         layout: { "line-cap": "round", "line-join": "round" },
         paint: {
           "line-color": ["get", "color"],
-          "line-width": ["get", "width"],
-          "line-opacity": ["case", ["get", "dim"], 0.15, 0.95],
+          "line-width": ["coalesce", ["get", "width"], 2],
+          "line-opacity": ["case", ["==", ["get", "dim"], true], 0.15, 0.95],
         },
       });
       map.addLayer({
@@ -104,9 +104,9 @@ export function attachMeshLibre(map: MLMap): MeshLayer {
         filter: ["==", ["get", "dashed"], true],
         paint: {
           "line-color": ["get", "color"],
-          "line-width": ["get", "width"],
+          "line-width": ["coalesce", ["get", "width"], 2],
           "line-dasharray": [2, 2],
-          "line-opacity": ["case", ["get", "dim"], 0.2, 0.95],
+          "line-opacity": ["case", ["==", ["get", "dim"], true], 0.2, 0.95],
         },
       });
       map.addLayer({
@@ -117,7 +117,7 @@ export function attachMeshLibre(map: MLMap): MeshLayer {
         layout: { "line-cap": "round" },
         paint: {
           "line-color": "#ffffff",
-          "line-width": ["max", 1.5, ["*", ["get", "width"], 0.42]],
+          "line-width": ["max", 1.5, ["*", ["coalesce", ["get", "width"], 2], 0.42]],
           "line-opacity": 0.9,
           "line-dasharray": DASH_SEQ[0],
         },

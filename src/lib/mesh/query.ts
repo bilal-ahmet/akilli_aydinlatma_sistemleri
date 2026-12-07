@@ -80,13 +80,18 @@ export function threadFields(health: Record<string, unknown> | null) {
 /** device_health_log'un son 24 sa'i, cihaz başına önceki satırla (LAG). */
 function windowCte(macs: string[], hours = 24) {
   const t = schema.deviceHealthLog;
+  // Yalnızca JSON sayısı çevrilir: eski firmware kayıtlarında aynı anahtar metin
+  // ("0x5c01", "") olabilir; doğrudan ::numeric dönüşümü bütün sorguyu düşürür.
+  const int = (key: string) =>
+    sql`CASE WHEN jsonb_typeof(${t.health} -> 'thread' -> ${sql.raw(`'${key}'`)}) = 'number'
+             THEN round((${t.health} -> 'thread' ->> ${sql.raw(`'${key}'`)})::numeric)::int END`;
   return sql`
     WITH h AS (
       SELECT ${t.deviceId} AS mac, ${t.recordedAt} AS at,
-             (${t.health} -> 'thread' ->> 'route_next_hop')::numeric::int AS nh,
-             (${t.health} -> 'thread' ->> 'route_path_cost')::numeric::int AS cost,
-             (${t.health} -> 'thread' ->> 'parent_changes')::numeric::int AS pch,
-             (${t.health} -> 'thread' ->> 'parent_rssi_avg_dbm')::numeric::int AS rssi,
+             ${int("route_next_hop")} AS nh,
+             ${int("route_path_cost")} AS cost,
+             ${int("parent_changes")} AS pch,
+             ${int("parent_rssi_avg_dbm")} AS rssi,
              (${t.health} -> 'thread' ->> 'partition_id') AS part
         FROM ${t}
        WHERE ${inArray(t.deviceId, macs)}
