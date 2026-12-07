@@ -56,7 +56,7 @@ export function PoleDialog({
   const [zoneSlug, setZoneSlug] = useState(pole?.zoneSlug ?? presetZone ?? zones[0]?.id ?? "");
   const suggestCode = (zone: string) =>
     nextPoleCode(
-      poles.filter((p) => p.zoneSlug === zone).map((p) => p.code),
+      poles.filter((p) => p.zoneSlug === zone),
       poles.map((p) => p.code),
     ) ?? "";
   const [code, setCode] = useState(() => pole?.code ?? suggestCode(zoneSlug));

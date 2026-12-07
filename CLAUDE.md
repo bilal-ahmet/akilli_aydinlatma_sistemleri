@@ -952,9 +952,10 @@ Body: { zoneSlug, code, name?, lat?, lng?, locationSource?: map|manual|gps|impor
 ```
 
 - **Direk formu** (`PoleForm.tsx`): yeni direkte numara bölgede kalınan
-  numaranın sıradakidir (`_lib/poleCode.ts → nextPoleCode`: en sık önek/sonek
-  kalıbında en büyük sayı + 1, sıfır dolgusu korunur, müşteride dolu numara
-  atlanır). Konum: "Haritadan seç" (`PoleLocationPicker.tsx`: Google yer
+  numaranın sıradakidir (`_lib/poleCode.ts → nextPoleCode`: kalıp (önek/sonek,
+  örn. `ekaldes-03`) bölgeye en son eklenen numaralı direkten — `PoleView.createdAt`;
+  zaman yoksa en sık kalıp —, o kalıpta en büyük sayı + 1, sıfır dolgusu
+  korunur, müşteride dolu numara atlanır). Konum: "Haritadan seç" (`PoleLocationPicker.tsx`: Google yer
   araması → haritada tıkla / işareti sürükle; arama yalnızca Google
   haritasında) ya da "Koordinat gir"; ikisinde de "Konumumu kullan" (GPS).
 - Kurallar tek yerde: `lib/poleStore.ts` (`setPoleDevice`, `poleCodeTaken`).

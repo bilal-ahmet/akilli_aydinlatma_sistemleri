@@ -130,6 +130,7 @@ export function toPoleView(
     locationAccuracyM: row.locationAccuracyM,
     notes: row.notes,
     deviceId: row.deviceId,
+    createdAt: row.createdAt?.toISOString() ?? null,
   };
 }
 

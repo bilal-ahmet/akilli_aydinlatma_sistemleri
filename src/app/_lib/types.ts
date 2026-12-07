@@ -121,6 +121,8 @@ export interface PoleView {
   notes: string | null;
   /** Bağlı cihazın MAC'i; cihaz yoksa null. */
   deviceId: string | null;
+  /** Kayıt zamanı (ISO); numara önerisi en son eklenen direğin kalıbını izler. */
+  createdAt: string | null;
 }
 
 /** `POST /api/poles/import` önizleme/sonuç satırı. */
