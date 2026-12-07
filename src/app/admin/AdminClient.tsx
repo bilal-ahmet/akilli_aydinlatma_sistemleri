@@ -130,7 +130,7 @@ export function AdminClient({ initialCustomers }: { initialCustomers: CustomerOv
   return (
     <div className="flex flex-col gap-6">
       {/* Özet şeridi */}
-      <section aria-label="Sistem özeti" className="grid grid-cols-2 gap-3 sm:grid-cols-5">
+      <section aria-label="Sistem özeti" className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
         {[
           { label: "Müşteri", value: formatInt(customers.length) },
           { label: "Bölge", value: formatInt(totals.zones) },
@@ -140,7 +140,7 @@ export function AdminClient({ initialCustomers }: { initialCustomers: CustomerOv
         ].map((s) => (
           <div key={s.label} className="rounded-2xl border border-border bg-panel p-4">
             <p className="text-xs text-muted">{s.label}</p>
-            <p className={`mt-1 font-mono text-lg tabular-nums ${s.danger ? "text-danger" : "text-text"}`}>
+            <p className={`mt-1 font-mono text-lg tabular-nums [overflow-wrap:anywhere] ${s.danger ? "text-danger" : "text-text"}`}>
               {s.value}
             </p>
           </div>

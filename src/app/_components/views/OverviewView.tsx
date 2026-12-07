@@ -347,7 +347,7 @@ function PowerCard() {
   return (
     <section
       aria-label="Çekilen güç"
-      className="relative flex min-h-[220px] flex-col justify-between gap-6 overflow-hidden rounded-[20px] px-7 py-[26px] text-[#1d1c1a] shadow-[0_16px_40px_oklch(0.7_0.17_55/.3)]"
+      className="@container relative flex min-h-[220px] flex-col justify-between gap-6 overflow-hidden rounded-[20px] px-7 py-[26px] text-[#1d1c1a] shadow-[0_16px_40px_oklch(0.7_0.17_55/.3)]"
       style={{ background: "linear-gradient(150deg, oklch(0.86 0.14 82), oklch(0.72 0.17 55))" }}
     >
       <div aria-hidden className="absolute -right-[60px] -top-[60px] h-[220px] w-[220px] rounded-full bg-white/[.18]" />
@@ -356,8 +356,10 @@ function PowerCard() {
       </p>
       <div className="relative flex flex-col gap-2.5">
         {big ? (
-          <p className="flex items-baseline gap-2">
-            <span className="text-[64px] font-bold leading-[.9] tracking-[-0.05em] sm:text-[80px]">{big.value}</span>
+          // Kart geniş ekranda 1/3 sütunda dar kalır: punto kartın genişliğine göre,
+          // sığmayan birim alt satıra geçer.
+          <p className="flex flex-wrap items-baseline gap-x-2">
+            <span className="text-[56px] font-bold leading-[.9] tracking-[-0.05em] @2xs:text-[64px] @sm:text-[80px]">{big.value}</span>
             <span className="text-2xl font-semibold">{big.unit}</span>
           </p>
         ) : (

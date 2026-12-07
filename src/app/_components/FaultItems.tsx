@@ -160,7 +160,7 @@ export function OpenAlertCard({
 
   return (
     <div
-      className={`flex flex-col gap-3 rounded-[14px] border bg-panel px-5 py-4 sm:px-[22px] ${
+      className={`@container flex flex-col gap-3 rounded-[14px] border bg-panel px-5 py-4 sm:px-[22px] ${
         alert.warning ? "border-border" : "border-danger/30"
       }`}
     >
@@ -175,7 +175,8 @@ export function OpenAlertCard({
         ) : null}
       </div>
 
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-stretch">
+      {/* Mini harita kartın genişliğine göre yana geçer (@container): bölge detayında kart dar. */}
+      <div className="flex flex-col gap-3 @lg:flex-row @lg:items-stretch">
         <div className="flex min-w-0 flex-1 flex-col gap-3">
           {alert.cause ? <p className="text-[13.5px] text-ink-2">{alert.cause}</p> : null}
 

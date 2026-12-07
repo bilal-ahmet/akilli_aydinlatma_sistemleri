@@ -56,7 +56,7 @@ function CountTile({
   return (
     <div className="stat-card flex flex-col gap-2">
       <p className="text-[13px] text-muted">{label}</p>
-      <p className="flex items-baseline gap-1">
+      <p className="flex flex-wrap items-baseline gap-x-1">
         <span className="text-[28px] font-bold leading-none tracking-[-0.02em] tabular-nums text-text">
           {formatInt(active ?? total)}
         </span>
@@ -231,8 +231,10 @@ function ZoneDetail({ zone }: { zone: Zone }) {
   // Tazelemede kayıt azalırsa (eski kayıt 30 gün penceresinden düştü) son sayfaya çekilir.
   const { page, rows: shownHistory } = pageSlice(resolved, historyPage, HISTORY_PAGE_SIZE);
 
+  // Bölüm düzenleri ekran değil bu sütunun genişliğine bağlı (@container): geniş
+  // ekranda kenar çubuğu + bölge listesi yanında sütun ~420 px'e iner.
   return (
-    <div className="flex min-w-0 flex-col gap-5">
+    <div className="@container flex min-w-0 flex-col gap-5">
       <PageHeader
         eyebrow={
           <>
@@ -265,7 +267,7 @@ function ZoneDetail({ zone }: { zone: Zone }) {
       {/* Kontrol kartı: aç/kapa + efekt, şiddet, büyük yüzde */}
       <section
         aria-label="Bölge kontrolü"
-        className="grid items-center gap-5 rounded-2xl border border-border bg-panel px-5 py-[22px] sm:grid-cols-[auto_minmax(0,1fr)_auto] sm:gap-8 sm:px-[26px]"
+        className="grid items-center gap-5 rounded-2xl border border-border bg-panel px-5 py-[22px] @lg:grid-cols-[auto_minmax(0,1fr)_auto] @lg:gap-8 @lg:px-[26px]"
       >
         <div className="flex items-center gap-3.5">
           <Toggle
@@ -307,7 +309,7 @@ function ZoneDetail({ zone }: { zone: Zone }) {
         </span>
       </section>
 
-      <section aria-label="Bölge envanteri" className="grid gap-4 sm:grid-cols-3">
+      <section aria-label="Bölge envanteri" className="grid gap-4 @xl:grid-cols-3">
         <CountTile
           {...(zonePoles.length > 0
             ? {
@@ -369,7 +371,7 @@ function ZoneDetail({ zone }: { zone: Zone }) {
         )}
       </section>
 
-      <div className="grid gap-4 sm:grid-cols-3">
+      <div className="grid gap-4 @xl:grid-cols-3">
         <StatCard
           label="Çekilen güç"
           value={power?.value ?? "—"}

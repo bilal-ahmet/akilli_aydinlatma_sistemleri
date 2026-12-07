@@ -53,7 +53,7 @@ export function StatCard({
           </span>
         ) : null}
       </p>
-      <p className="flex items-baseline gap-1">
+      <p className="flex flex-wrap items-baseline gap-x-1">
         <span className={`text-[28px] font-bold leading-none tracking-[-0.02em] tabular-nums ${valueClass}`}>
           {value}
         </span>

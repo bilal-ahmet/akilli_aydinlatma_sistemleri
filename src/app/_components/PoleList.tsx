@@ -48,7 +48,9 @@ export function PoleList({ zone }: { zone: Zone }) {
   const { page, rows } = pageSlice(zonePoles, pageIndex, PAGE_SIZE);
 
   return (
-    <section className="flex flex-col overflow-hidden rounded-2xl border border-border bg-panel">
+    // Düzen sayfa değil kartın genişliğine bağlı (@container): Bölgeler sayfasında kenar
+    // çubuğu + bölge listesi yanındayken kart dar kalır, ekran geniş olsa bile.
+    <section className="@container flex flex-col overflow-hidden rounded-2xl border border-border bg-panel">
       <div className="flex items-center justify-between gap-2 px-[22px] py-[18px]">
         <div className="flex min-w-0 flex-col gap-0.5">
           <h2 className="text-base font-semibold text-text">
@@ -96,7 +98,7 @@ export function PoleList({ zone }: { zone: Zone }) {
                   key={p.id}
                   // Direğe tıklama: bağlı cihazın penceresi (cihaz yoksa "Cihaz bağla").
                   onClick={() => openPole(p)}
-                  className="cursor-pointer transition-colors hover:bg-panel-2/60 grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-x-3 gap-y-1 border-b border-border px-[22px] py-3 last:border-b-0 sm:grid-cols-[auto_minmax(0,1.1fr)_minmax(0,1fr)_minmax(0,0.8fr)_auto]"
+                  className="cursor-pointer transition-colors hover:bg-panel-2/60 grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-x-3 gap-y-1 border-b border-border px-[22px] py-3 last:border-b-0 @2xl:grid-cols-[auto_minmax(0,1.1fr)_minmax(0,1fr)_minmax(0,0.8fr)_auto]"
                 >
                   <span
                     aria-hidden
@@ -110,7 +112,7 @@ export function PoleList({ zone }: { zone: Zone }) {
                     </span>
                     <span className="text-[12px] text-muted">{POLE_STATE_LABELS[state]}</span>
                   </span>
-                  <span className="order-last col-span-3 min-w-0 pl-[22px] text-[13px] sm:order-none sm:col-span-1 sm:pl-0">
+                  <span className="order-last col-span-3 min-w-0 pl-[22px] text-[13px] @2xl:order-none @2xl:col-span-1 @2xl:pl-0">
                     {device ? (
                       <button
                         type="button"
@@ -118,7 +120,7 @@ export function PoleList({ zone }: { zone: Zone }) {
                           e.stopPropagation();
                           openDevice(device);
                         }}
-                        className="truncate text-left text-text hover:text-accent hover:underline"
+                        className="block max-w-full truncate text-left text-text hover:text-accent hover:underline"
                       >
                         {deviceName(device, technical)}
                         <span className="text-muted">
@@ -129,7 +131,7 @@ export function PoleList({ zone }: { zone: Zone }) {
                       <span className="text-muted">Cihaz atanmamış / cihaz eşleşmesi yok</span>
                     )}
                   </span>
-                  <span className="hidden text-[13px] sm:block">
+                  <span className="hidden min-w-0 truncate text-[13px] @2xl:block">
                     {p.lat !== null ? (
                       <span className="text-ink-2">Konum girildi</span>
                     ) : (

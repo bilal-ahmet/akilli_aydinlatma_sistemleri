@@ -53,7 +53,7 @@ export function FaultMiniMap({ pole, href }: { pole: PoleView; href: string }) {
       href={href}
       aria-label={`Direk ${pole.code} haritada`}
       title="Haritada aç"
-      className="group relative block h-[150px] w-full shrink-0 overflow-hidden rounded-[10px] border border-border bg-panel-2 sm:h-[124px] sm:w-[200px]"
+      className="group relative block h-[150px] w-full shrink-0 overflow-hidden rounded-[10px] border border-border bg-panel-2 @lg:h-[124px] @lg:w-[200px]"
     >
       {visible ? (
         <PoleMap
