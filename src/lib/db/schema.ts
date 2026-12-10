@@ -347,6 +347,13 @@ export const fixtures = pgTable(
     activeFx: integer("active_fx"), // aktif efekt numarası (1-14, null = yok)
     status: varchar("status", { length: 20 }).notNull().default("ok"), // ok | fault
     lastSeen: timestamp("last_seen", { withTimezone: true }),
+    // Sürücü kimliği (binary 0x09 dali_identity: GTIN, seri no, sürüm, DT6);
+    // açılışta ve her MQTT bağlantısında bir kez gelir (0022_dali_identity).
+    identity: jsonb("identity"),
+    identityAt: timestamp("identity_at", { withTimezone: true }),
+    // Seri no değişince (sürücü değişti): önceki seri no + değişim anı.
+    previousSerial: varchar("previous_serial", { length: 30 }),
+    driverChangedAt: timestamp("driver_changed_at", { withTimezone: true }),
     createdAt: timestamp("created_at", { withTimezone: true }).defaultNow(),
   },
   (t) => [
@@ -560,3 +567,18 @@ export type CommandRow = typeof commands.$inferSelect;
 export type ScheduleRow = typeof schedules.$inferSelect;
 export type ZoneGroupRow = typeof zoneGroups.$inferSelect;
 export type DeviceZoneSyncRow = typeof deviceZoneSync.$inferSelect;
+
+/**
+ * Sürücü ürün kataloğu: GTIN → marka/model. Admin elle girer (DALI Alliance
+ * ürün veritabanına otomatik erişim robots.txt ve kullanım şartlarıyla
+ * yasak; panel kullanıcıya yalnızca bağlantı verir). Ürün bilgisi herkese
+ * açık veri olduğu için müşteriden bağımsız, tek tablo (0022_dali_identity).
+ */
+export const daliProducts = pgTable("dali_products", {
+  gtin: varchar("gtin", { length: 20 }).primaryKey(),
+  brand: varchar("brand", { length: 100 }).notNull(),
+  model: varchar("model", { length: 150 }).notNull(),
+  partNumber: varchar("part_number", { length: 60 }),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  updatedBy: uuid("updated_by"),
+});

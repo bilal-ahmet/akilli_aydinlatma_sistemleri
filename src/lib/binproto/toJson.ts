@@ -499,6 +499,49 @@ export function commandAckJson(
   return out;
 }
 
+// ── DALI kimliği (TYPE 0x09) ─────────────────────────────────
+
+/** Kimlik sürümü: major<<8 | minor → "2.0". */
+function identityVersion(v: number | undefined): string | null {
+  return v === undefined ? null : `${v >> 8}.${v & 0xff}`;
+}
+
+/** Alt/üst yarıdan birleşik tamsayı (ondalık metin); yarılardan biri yoksa null. */
+function joinedInteger(fields: Fields, low: string, high: string): string | null {
+  const lo = num(fields, low);
+  const hi = num(fields, high);
+  if (lo === undefined || hi === undefined) return null;
+  return ((BigInt(hi) << BigInt(32)) + BigInt(lo)).toString();
+}
+
+/**
+ * Sürücü kimliği: GTIN (48 bit), seri no (64 bit), sürüm ve IEC 62386-207
+ * (DT6) sorgu cevapları. Firmware ekibinin örneğiyle birebir anahtar sırası:
+ * type, address, gtin, serial, fw, hw, last_bank, dt6{…}. Seri no 2^53'ü
+ * aştığı için BigInt ile metne çevrilir; GTIN de aynı biçimde metindir.
+ */
+export function daliIdentityJson(fields: Fields): Json {
+  return {
+    type: "dali_identity",
+    address: req(fields, "ADDRESS"),
+    gtin: joinedInteger(fields, "IDENTITY_GTIN_LOW", "IDENTITY_GTIN_HIGH"),
+    serial: joinedInteger(fields, "IDENTITY_SERIAL_LOW", "IDENTITY_SERIAL_HIGH"),
+    fw: identityVersion(num(fields, "IDENTITY_FW_VERSION")),
+    hw: identityVersion(num(fields, "IDENTITY_HW_VERSION")),
+    last_bank: opt(fields, "IDENTITY_LAST_BANK"),
+    dt6: {
+      extended_version: opt(fields, "DT6_EXTENDED_VERSION"),
+      gear_type: opt(fields, "DT6_GEAR_TYPE"),
+      dimming_curve: opt(fields, "DT6_DIMMING_CURVE"),
+      possible_operating_modes: opt(fields, "DT6_POSSIBLE_OPERATING_MODES"),
+      operating_mode: opt(fields, "DT6_OPERATING_MODE"),
+      features: opt(fields, "DT6_FEATURES"),
+      fast_fade_time: opt(fields, "DT6_FAST_FADE_TIME"),
+      min_fast_fade_time: opt(fields, "DT6_MIN_FAST_FADE_TIME"),
+    },
+  };
+}
+
 // ── Health ───────────────────────────────────────────────────
 
 /** Bağlantı başına bir kez gelen ve cihaz başına saklanan health alanları. */
@@ -656,6 +699,8 @@ export function toLegacy(
       return { suffix: "data", kind: "json", json: d4iBankJson(fields, ctx) };
     case "COMMISSION_RESULT":
       return { suffix: "data", kind: "json", json: commissionJson(fields, ctx) };
+    case "DALI_IDENTITY":
+      return { suffix: "data", kind: "json", json: daliIdentityJson(fields) };
     case "COMMAND_ACK":
       return { suffix: "data", kind: "ack", json: commandAckJson(fields, ctx, frame.fields) };
     case "HELLO":

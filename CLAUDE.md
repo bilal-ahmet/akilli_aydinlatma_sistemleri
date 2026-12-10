@@ -354,6 +354,24 @@ edilen biçim budur**; JSON firmware desteği kaldırıldı (bkz. "JSON reddi").
 - **Bir-kezlik health alanları** (`idf_version`, derleme zamanı, Thread ağ adı)
   bağlantı başına bir kez gelir; cihaz başına bellekte tutulur. Önbellek boşsa
   `devices.health`'ten tohumlanır.
+- **DALI kimliği (TYPE 0x09 `dali_identity`, Aralık 2026):** armatür başına
+  ayrı paket, `ADDRESS` + 0xF0-0xFE (GTIN 48 bit, seri no 64 bit, fw/hw
+  `major.minor`, son bank, IEC 62386-207 DT6 sorgu cevapları; little-endian).
+  Lamba açılışta okununca ve her MQTT bağlantısında bir kez gelir. JSON'da
+  `gtin`/`serial` ondalık **metin** (seri no 2^53'ü aşar, BigInt). `mqtt.ts →
+  handleIdentity` → `fixtures.identity` (+ `identity_at`); seri no değişirse
+  sürücü değişmiştir: `previous_serial`, `driver_changed_at`, audit
+  `fixture.driver_changed`. Telemetri/arıza snapshot'ına dokunmaz.
+  **GTIN → marka/model:** DALI Alliance ürün veritabanı kaynaktır ama
+  `/products`'a otomatik erişim yasak (robots.txt `Disallow: /products` +
+  kullanım şartları) — **sunucu siteyi çekmez.** Panel kullanıcıya
+  `daliAllianceUrl` bağlantısı verir; marka/model admin'in elle girdiği yerel
+  katalogdan (`dali_products`) gelir. Kod: `lib/daliIdentity.ts` (saf: bağlantı,
+  DT6 bit etiketleri), `_components/DriverIdentity.tsx` (armatür kartında
+  "Sürücü kimliği"; müşteri: marka/model, ürün kodu, seri no, sürümler,
+  değişim; admin ek DT6 + katalog formu). Test: `npm run check:binproto`
+  (firmware örneği birebir), `npm run mock:device` bağlantıda kimlik basar
+  (`--serial-shift <n>` sürücü değişimi).
 - **Rapor aralıkları** (`0xB9 health_interval_s`, `0xBA report_interval_s`,
   saniye) yalnızca **ilk kayıtta (join)** gelir. Önbelleğe değil
   `devices.health_interval_s / report_interval_s` sütunlarına yazılır
@@ -851,7 +869,9 @@ GET    /api/devices/:deviceId/faults?limit=100  → arıza geçmişi (süren + �
 ```
 
 > Son paket kısmiyse eksik alanlar son bilinen değerlerle doldurulur
-> (`filledFrom`; bkz. "Kısmi raporlar").
+> (`filledFrom`; bkz. "Kısmi raporlar"). Snapshot ayrıca isteğe bağlı
+> `identity` taşır (sürücü kimliği + katalogdaki marka/model + sürücü
+> değişimi; bkz. "DALI kimliği"). İkisi de eklemeli alan, mobili kırmaz.
 >
 > **Panel telemetrisi yalnızca `fixtures`'ta kayıtlı kanalları** gösterir:
 > silinen armatürün `d4i_telemetry` geçmişi (raporlar için) kalır ama panelde
@@ -1206,6 +1226,17 @@ GET /api/admin/devices/:mac/protocol   # tek cihaz: son geçerli paket, son ret 
 Cihaz modalı → Bakım (admin) "Protokol" satırı bunu gösterir: reddedilen
 paketin cihazı panelde yalnızca bağlantısız görünür, nedeni burada okunur.
 
+### Sürücü ürün kataloğu (yalnızca admin)
+
+```
+GET          /api/admin/dali-products          # GTIN → marka/model listesi
+PUT/DELETE   /api/admin/dali-products/:gtin    # { brand, model, partNumber? } (GTIN 8-14 hane, 422)
+```
+
+Müşteriden bağımsız tek tablo (ürün bilgisi herkese açık). Panelde armatür
+kartının "Sürücü kimliği" bölümünden doldurulur (bilgi DALI Alliance
+kaydından elle). Audit `dali_product.upsert|delete`.
+
 ### Cihaz kayıtları (yalnızca admin)
 
 ```
@@ -1459,11 +1490,22 @@ CREATE TABLE fixtures (
   active_fx   INTEGER,                         -- aktif efekt (1-14, null = yok)
   status      VARCHAR(20) NOT NULL DEFAULT 'ok',
   last_seen   TIMESTAMPTZ,
+  identity    JSONB,          -- sürücü kimliği (0x09: gtin, serial, fw, hw, last_bank, dt6)
+  identity_at TIMESTAMPTZ,
+  previous_serial   VARCHAR(30),   -- seri no değişince (sürücü değişti)
+  driver_changed_at TIMESTAMPTZ,
   created_at  TIMESTAMPTZ DEFAULT NOW(),
   UNIQUE(device_id, channel)
 );
 CREATE INDEX idx_fixtures_device_id ON fixtures(device_id);
+
+CREATE TABLE dali_products (       -- yerel ürün kataloğu: GTIN → marka/model (admin girer)
+  gtin VARCHAR(20) PRIMARY KEY, brand VARCHAR(100) NOT NULL, model VARCHAR(150) NOT NULL,
+  part_number VARCHAR(60), updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(), updated_by UUID
+);
 ```
+
+> Migration `0022_dali_identity.sql`.
 
 ### `device_status`
 

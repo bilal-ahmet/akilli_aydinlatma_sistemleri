@@ -272,6 +272,46 @@ export interface D4iSnapshot {
    * paket tam. `raw` ve ölçüm alanları birleştirilmiş görünümdür (lib/d4iMerge.ts).
    */
   filledFrom?: string | null;
+  /** Sürücü kimliği (binary 0x09 dali_identity; `fixtures.identity`). Yoksa hiç gelmedi. */
+  identity?: FixtureIdentity | null;
+}
+
+/** IEC 62386-207 (DT6) sorgu cevapları — ham değerler; etiketler lib/daliIdentity.ts. */
+export interface Dt6Info {
+  extendedVersion: number | null;
+  gearType: number | null;
+  dimmingCurve: number | null;
+  possibleOperatingModes: number | null;
+  operatingMode: number | null;
+  features: number | null;
+  fastFadeTime: number | null;
+  minFastFadeTime: number | null;
+}
+
+/** Yerel ürün kataloğundaki kayıt (`dali_products`, GTIN → marka/model). */
+export interface DaliProductInfo {
+  brand: string;
+  model: string;
+  partNumber: string | null;
+}
+
+/** Armatürün sürücü kimliği: cihazın son bildirdiği + katalog + değişim geçmişi. */
+export interface FixtureIdentity {
+  /** 48 bit GTIN, ondalık metin. */
+  gtin: string | null;
+  /** 64 bit seri no, ondalık metin — tek sürücüyü tanımlar. */
+  serial: string | null;
+  fw: string | null;
+  hw: string | null;
+  lastBank: number | null;
+  dt6: Dt6Info | null;
+  /** Kimliğin son okunduğu an. */
+  readAt: string | null;
+  /** Seri no değiştiyse (sürücü değişti) önceki seri no ve an. */
+  previousSerial: string | null;
+  driverChangedAt: string | null;
+  /** GTIN katalogda kayıtlıysa marka/model. */
+  product: DaliProductInfo | null;
 }
 
 /**

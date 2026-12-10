@@ -8,7 +8,8 @@
  * `firmware/MQTT-BINARY-PROTOKOL.html`. Ek: dinamik bölge aboneliği (0xA9/0xAA,
  * action 6-9, sonuç -18…-21) — firmware ekibinin "Dinamik zone ve bölgesel OTA"
  * planı (Kasım 2026). Ek: mesh rotası (0xCE route_next_hop u16, 0xCF route_path_cost u8),
- * firmware ekibi, 27 Kasım 2026.
+ * firmware ekibi, 27 Kasım 2026. Ek: DALI kimliği (TYPE 0x09 dali_identity, alanlar
+ * 0xF0-0xFE, IEC 62386-207 DT6 sorgu cevapları), firmware ekibi, 10 Aralık 2026.
  *
  * ⚠ KURAL: firmware yeni bir alan eklediğinde ÖNCE bu tablo güncellenip
  * deploy edilir, SONRA cihazlara OTA yapılır. Tanımsız alan kodu taşıyan paket
@@ -205,6 +206,24 @@ export const FIELD_DEFS: readonly FieldDef[] = [
   u32(0xe9, "OTA_DOWNLOAD_BYTES"),
   u32(0xea, "OTA_DOWNLOAD_TOTAL_BYTES"),
   i32(0xeb, "OTA_LAST_ERROR"),
+  // DALI kimliği (yalnızca TYPE 0x09 dali_identity; armatür başına, açılışta ve
+  // her MQTT bağlantısında bir kez). Değerler little-endian; GTIN 48 bit, seri no
+  // 64 bit (alt/üst yarı), sürüm major<<8 | minor. IEC 62386-207 (DT6) sorgu cevapları.
+  u32(0xf0, "IDENTITY_GTIN_LOW"),
+  u16(0xf1, "IDENTITY_GTIN_HIGH"),
+  u32(0xf2, "IDENTITY_SERIAL_LOW"),
+  u32(0xf3, "IDENTITY_SERIAL_HIGH"),
+  u16(0xf4, "IDENTITY_FW_VERSION"),
+  u16(0xf5, "IDENTITY_HW_VERSION"),
+  u8(0xf6, "IDENTITY_LAST_BANK"),
+  u8(0xf7, "DT6_EXTENDED_VERSION"),
+  u8(0xf8, "DT6_GEAR_TYPE"), // bit maskesi
+  u8(0xf9, "DT6_DIMMING_CURVE"), // 0 standart (log), 1 lineer
+  u8(0xfa, "DT6_POSSIBLE_OPERATING_MODES"), // bit maskesi
+  u8(0xfb, "DT6_OPERATING_MODE"), // bit maskesi
+  u8(0xfc, "DT6_FEATURES"), // bit maskesi
+  u8(0xfd, "DT6_FAST_FADE_TIME"), // 0 kapalı, 1..27 × 25 ms
+  u8(0xfe, "DT6_MIN_FAST_FADE_TIME"),
 ];
 
 export const FIELDS_BY_CODE: ReadonlyMap<number, FieldDef> = new Map(
@@ -230,6 +249,7 @@ export const MESSAGE_TYPES = {
   COMMAND_ACK: 6,
   HELLO: 7,
   COMMAND: 8,
+  DALI_IDENTITY: 9,
 } as const;
 export type MessageTypeName = keyof typeof MESSAGE_TYPES;
 

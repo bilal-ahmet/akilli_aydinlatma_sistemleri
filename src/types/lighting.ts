@@ -201,10 +201,40 @@ export const commissionResultSchema = z
   .passthrough();
 export type CommissionResult = z.infer<typeof commissionResultSchema>;
 
+// ── DALI kimliği (binary TYPE 0x09 dali_identity) ────────────
+// Armatür (DALI adresi) başına; açılışta ve her MQTT bağlantısında bir kez.
+// GTIN ve seri no ondalık METİN (seri no 64 bit, number'a sığmaz).
+const nint = z.number().int().nullable().optional();
+
+export const daliIdentitySchema = z.object({
+  type: z.literal("dali_identity"),
+  address: z.number().int().min(0).max(MAX_CHANNEL),
+  gtin: z.string().nullable().optional(),
+  serial: z.string().nullable().optional(),
+  fw: z.string().nullable().optional(),
+  hw: z.string().nullable().optional(),
+  last_bank: nint,
+  dt6: z
+    .object({
+      extended_version: nint,
+      gear_type: nint,
+      dimming_curve: nint,
+      possible_operating_modes: nint,
+      operating_mode: nint,
+      features: nint,
+      fast_fade_time: nint,
+      min_fast_fade_time: nint,
+    })
+    .nullable()
+    .optional(),
+});
+export type DaliIdentityUplink = z.infer<typeof daliIdentitySchema>;
+
 export type Uplink =
   | { kind: "d4i"; data: D4iPeriodic }
   | { kind: "ack"; data: CommandAck }
   | { kind: "commission"; data: CommissionResult }
+  | { kind: "identity"; data: DaliIdentityUplink }
   | { kind: "ignored"; type: string };
 
 /**
@@ -228,6 +258,10 @@ export function parseUplink(raw: unknown): Uplink | null {
   if (obj.type === "commission_result") {
     const p = commissionResultSchema.safeParse(obj);
     return p.success ? { kind: "commission", data: p.data } : null;
+  }
+  if (obj.type === "dali_identity") {
+    const p = daliIdentitySchema.safeParse(obj);
+    return p.success ? { kind: "identity", data: p.data } : null;
   }
   const p = commandAckSchema.safeParse(obj);
   return p.success ? { kind: "ack", data: p.data } : null;

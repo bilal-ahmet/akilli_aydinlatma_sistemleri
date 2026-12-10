@@ -33,6 +33,8 @@ import { readMeasurement, type D4iBlock } from "../src/lib/d4i";
 import { describeDeviceError } from "../src/lib/deviceErrors";
 import { encodeBrCommand, encodeCommand } from "../src/lib/binproto/command";
 import { BR_FIELD_DEFS } from "../src/lib/binproto/brFields";
+import { daliIdentityJson } from "../src/lib/binproto/toJson";
+import { daliAllianceUrl, dt6Flags, DT6_FEATURES, DT6_GEAR_TYPE } from "../src/lib/daliIdentity";
 import { brToMessage, type BrBuildInfo, type BrMessage, type BrNeighbor, type BrRoute } from "../src/lib/binproto/brToJson";
 import { TopologyAssembler } from "../src/lib/binproto/brTopology";
 import { ShortIdTable } from "../src/lib/binproto/shortIds";
@@ -104,7 +106,7 @@ function withCrc(bytes: number[]): Uint8Array {
 }
 
 // ── Alan tablosu ─────────────────────────────────────────────
-check("alan tablosu 142 alan (+0xCE/0xCF)", FIELD_DEFS.length === 142, String(FIELD_DEFS.length));
+check("alan tablosu 157 alan (+0xCE/0xCF, +0xF0-0xFE kimlik)", FIELD_DEFS.length === 157, String(FIELD_DEFS.length));
 check(
   "alan kodları benzersiz",
   new Set(FIELD_DEFS.map((f) => f.code)).size === FIELD_DEFS.length &&
@@ -1076,9 +1078,59 @@ check(
   !!routesAsm && routesAsm.kind === "routes" && (routesAsm.items as BrRoute[]).length === 2,
 );
 check(
-  "0x03 paketi BR tablosuyla okunur (TYPE 9 lambada tanımsız)",
+  "0x03 paketi BR tablosuyla okunur (TYPE 9 lambada dali_identity)",
   decoded(hex(brDoc.neighbors)).typeName === "BR_NEIGHBORS",
 );
+
+// ── DALI kimliği (TYPE 0x09 dali_identity, Aralık 2026) ──────
+// Firmware ekibinin örneği (adres 1, Inventronics IT DX 40/220-240/1A0 NFC E).
+{
+  const sample =
+    "01 01 09 02 01 F0 2A B7 50 7A F1 58 06 F2 39 01 65 70 F3 39 96 A0 D8 " +
+    "F4 00 02 F5 00 01 F6 CF F7 01 F8 0D F9 00 FA 06 FC 63 FB 06 FD 00 FE 1B 7C 44";
+  const expected =
+    '{"type":"dali_identity","address":1,"gtin":"6977078998826","serial":"15609641481909109049",' +
+    '"fw":"2.0","hw":"1.0","last_bank":207,"dt6":{"extended_version":1,"gear_type":13,' +
+    '"dimming_curve":0,"possible_operating_modes":6,"operating_mode":6,"features":99,' +
+    '"fast_fade_time":0,"min_fast_fade_time":27}}';
+  const frame = decoded(hex(sample));
+  check("kimlik: TYPE 9 = DALI_IDENTITY", frame.typeName === "DALI_IDENTITY");
+  const legacy = toLegacy(frame, "Meven:X", {}, { warnings: [] });
+  const json = legacy && legacy.kind === "json" ? JSON.stringify(legacy.json) : null;
+  check("kimlik: örnek paket → belgedeki JSON (birebir, anahtar sırası dahil)", json === expected, json ?? "null");
+  const up = parseUplink(legacy && legacy.kind === "json" ? legacy.json : null);
+  check(
+    "kimlik: parseUplink → identity",
+    up?.kind === "identity" && up.data.gtin === "6977078998826" && up.data.dt6?.features === 99,
+  );
+  const reencoded = encodeFrame(
+    "DALI_IDENTITY",
+    frame.fields.filter(([name]) => name !== "TYPE"),
+  );
+  check("kimlik: aynı alanlar aynı baytlara kodlanır (CRC dahil)", toHex(reencoded) === toHex(hex(sample)));
+  const half = daliIdentityJson(
+    new Map(frame.fields.filter(([name]) => name !== "IDENTITY_GTIN_HIGH" && name !== "IDENTITY_SERIAL_LOW")),
+  );
+  check("kimlik: yarısı eksik GTIN / seri no → null", half.gtin === null && half.serial === null);
+  const noAddress = new Map(frame.fields.filter(([name]) => name !== "ADDRESS"));
+  let threw = false;
+  try {
+    daliIdentityJson(noAddress);
+  } catch (err) {
+    threw = err instanceof MissingFieldError;
+  }
+  check("kimlik: ADDRESS zorunlu (MISSING_FIELD)", threw);
+  check(
+    "kimlik: DT6 özellikleri (0x63) 4 etiket",
+    JSON.stringify(dt6Flags(99, DT6_FEATURES)) ===
+      JSON.stringify(["kısa devre algılama", "açık devre algılama", "termal kapanma", "termal aşırı yükte ışık azaltma"]),
+  );
+  check("kimlik: sürücü tipi (0x0D) 3 etiket", dt6Flags(13, DT6_GEAR_TYPE)?.length === 3);
+  check(
+    "kimlik: DALI Alliance bağlantısı",
+    daliAllianceUrl("6977078998826") === "https://www.dali-alliance.org/products?gtin=6977078998826",
+  );
+}
 
 console.log(failures ? `\n${failures} kontrol başarısız` : "\nHepsi geçti");
 process.exit(failures ? 1 : 0);

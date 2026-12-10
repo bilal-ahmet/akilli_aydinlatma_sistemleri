@@ -2,6 +2,7 @@
 
 import type { D4iSnapshot, StaleTelemetry } from "@/app/_lib/types";
 import { useTechnical } from "@/app/_lib/panel";
+import { DriverIdentity } from "@/app/_components/DriverIdentity";
 import { useNow } from "@/app/_lib/useNow";
 import { formatAgo } from "@/app/_lib/deviceHealth";
 import { formatDateTime } from "@/lib/dateFormat";
@@ -886,6 +887,15 @@ export function D4iPanel({
                 </div>
 
                 {technical ? <TechnicalDetail snapshot={r} /> : null}
+
+                {r.identity ? (
+                  <DriverIdentity
+                    identity={r.identity}
+                    technical={technical}
+                    now={now}
+                    onCatalogSaved={onRefresh}
+                  />
+                ) : null}
 
                 {r.recordedAt ? (
                   <p className="mt-2.5 text-xs text-muted">

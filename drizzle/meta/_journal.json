@@ -155,6 +155,13 @@
       "when": 1796670807292,
       "tag": "0021_device_commission",
       "breakpoints": true
+    },
+    {
+      "idx": 22,
+      "version": "7",
+      "when": 1796910557519,
+      "tag": "0022_dali_identity",
+      "breakpoints": true
     }
   ]
 }

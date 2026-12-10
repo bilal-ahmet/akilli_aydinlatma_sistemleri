@@ -24,6 +24,10 @@
  * bağlantıdaki İLK health'te bildirir (`report_interval_s`,
  * `health_interval_s`; binary 0xBA / 0xB9), sonrakilerde göndermez.
  *
+ * Binary'de bağlantıda her lamba için bir `DALI_IDENTITY` (0x09) paketi basılır
+ * (firmware gibi): örnek Inventronics GTIN'i, adrese göre değişen seri no.
+ * `--serial-shift <n>`: seri no'ları n kadar kaydırır (sürücü değişimi denemesi).
+ *
  * `--partition <n>` / `--rloc <n>` (binary): health'teki Thread
  * partition ID ve RLOC16 (varsayılan 0x1A2B3C4D / 0x5C01). `--next-hop <n>` /
  * `--cost <n>`: mesh rotası 0xCE/0xCF (varsayılan 0x0400 = mock:gateway / 1), `--rssi -83`:
@@ -94,6 +98,7 @@ const VALUE_FLAGS = new Set([
   "--rssi",
   "--offline-ch",
   "--offline-reason",
+  "--serial-shift",
 ]);
 const ARGS = RAW_ARGS.filter((a, i) => !a.startsWith("--") && !VALUE_FLAGS.has(RAW_ARGS[i - 1]));
 const BIN = !RAW_ARGS.includes("--json");
@@ -349,6 +354,33 @@ function publishBin(type: Parameters<typeof encodeFrame>[0], fields: BinFields):
   const frame = encodeFrame(type, fields);
   client.publish(T_BIN, Buffer.from(frame), { qos: 2 }); // QoS kontratı: lib/topics.ts UPLINK_QOS
   return frame.length;
+}
+
+/**
+ * Sürücü kimliği (0x09): firmware ekibinin örneği (Inventronics IT DX 40, GTIN
+ * 6977078998826); seri no adrese ve `--serial-shift`'e göre değişir.
+ */
+const SERIAL_SHIFT = flagNumber("--serial-shift", 0);
+function publishIdentity(address: number) {
+  const serial = BigInt("15609641481909109049") + BigInt(address + SERIAL_SHIFT);
+  publishBin("DALI_IDENTITY", [
+    ["ADDRESS", address],
+    ["IDENTITY_GTIN_LOW", 0x7a50b72a],
+    ["IDENTITY_GTIN_HIGH", 0x0658],
+    ["IDENTITY_SERIAL_LOW", Number(serial & BigInt(0xffffffff))],
+    ["IDENTITY_SERIAL_HIGH", Number(serial >> BigInt(32))],
+    ["IDENTITY_FW_VERSION", 0x0200],
+    ["IDENTITY_HW_VERSION", 0x0100],
+    ["IDENTITY_LAST_BANK", 207],
+    ["DT6_EXTENDED_VERSION", 1],
+    ["DT6_GEAR_TYPE", 0x0d],
+    ["DT6_DIMMING_CURVE", 0],
+    ["DT6_POSSIBLE_OPERATING_MODES", 6],
+    ["DT6_FEATURES", 0x63],
+    ["DT6_OPERATING_MODE", 6],
+    ["DT6_FAST_FADE_TIME", 0],
+    ["DT6_MIN_FAST_FADE_TIME", 27],
+  ]);
 }
 
 const codeOf = (table: EnumTable, name: string | null | undefined) =>
@@ -683,6 +715,7 @@ client.on("connect", () => {
     console.log(`  dinleniyor:\n    ${topics.join("\n    ")}`);
     console.log("\nDashboard'dan komut gönder → burada görünecek, yanıtı dashboard'a dönecek.\n");
     if (BIN) publishBin("HELLO", []);
+    if (BIN) for (const ch of channels.keys()) publishIdentity(ch);
     for (const ch of channels.keys()) publishD4i(ch);
     publishHealth();
   });

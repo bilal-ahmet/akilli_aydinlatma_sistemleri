@@ -8,6 +8,7 @@ import { effectByNumber } from "@/lib/effects";
 import { describeDeviceError } from "@/lib/deviceErrors";
 import { activeFaultCodes } from "@/lib/faults";
 import { syncFaultEvents } from "@/lib/faultLog";
+import { audit } from "@/lib/audit";
 import { arcLevel, carriedFaultFilter, d4iColumns, toInt } from "@/lib/d4iMerge";
 import { getTenancy, peekTenancy } from "@/lib/tenancy";
 import { noteHealth, noteOtaSent } from "@/lib/otaGuard";
@@ -64,6 +65,7 @@ import {
   type CommandAck,
   type CommissionResult,
   type D4iPeriodic,
+  type DaliIdentityUplink,
   type DeviceHealth,
   type MaintenanceAction,
   type OtaStatus,
@@ -244,7 +246,60 @@ async function routeUplink(mac: string, suffix: UplinkSuffix, json: unknown): Pr
   if (uplink.kind === "ignored") return;
   if (uplink.kind === "d4i") return handleD4i(mac, uplink.data, json);
   if (uplink.kind === "commission") return handleCommission(mac, uplink.data);
+  if (uplink.kind === "identity") return handleIdentity(mac, uplink.data);
   return handleAck(mac, uplink.data);
+}
+
+/**
+ * Sürücü kimliği (binary 0x09 dali_identity): armatür başına, açılışta ve her
+ * MQTT bağlantısında bir kez gelir. Armatür satırına (`fixtures.identity`)
+ * yazılır; telemetri/arıza/parlaklık snapshot'ına dokunmaz. Seri no önceki
+ * kayıttan farklıysa sürücü değişmiştir: önceki seri no ve an saklanır,
+ * denetim kaydına `fixture.driver_changed` yazılır.
+ */
+async function handleIdentity(mac: string, id: DaliIdentityUplink): Promise<void> {
+  const now = new Date();
+  const ch = id.address;
+  await touchDevice(mac, now);
+
+  const [prev] = await db
+    .select({ identity: schema.fixtures.identity })
+    .from(schema.fixtures)
+    .where(and(eq(schema.fixtures.deviceId, mac), eq(schema.fixtures.channel, ch)))
+    .limit(1);
+  const oldSerial = (prev?.identity as { serial?: unknown } | null | undefined)?.serial;
+  const changed =
+    typeof oldSerial === "string" && typeof id.serial === "string" && oldSerial !== id.serial;
+
+  const identity = {
+    gtin: id.gtin ?? null,
+    serial: id.serial ?? null,
+    fw: id.fw ?? null,
+    hw: id.hw ?? null,
+    last_bank: id.last_bank ?? null,
+    dt6: id.dt6 ?? null,
+  };
+  const patch = {
+    identity,
+    identityAt: now,
+    ...(changed ? { previousSerial: (oldSerial as string).slice(0, 30), driverChangedAt: now } : {}),
+  };
+  await db
+    .insert(schema.fixtures)
+    .values({ deviceId: mac, channel: ch, ...patch })
+    .onConflictDoUpdate({
+      target: [schema.fixtures.deviceId, schema.fixtures.channel],
+      set: patch,
+    });
+
+  if (changed) {
+    await audit({
+      customerId: peekTenancy()?.deviceOwner.get(mac) ?? null,
+      action: "fixture.driver_changed",
+      target: `${mac}/${ch}`,
+      detail: { previousSerial: oldSerial, serial: id.serial, gtin: id.gtin ?? null },
+    });
+  }
 }
 
 /**
