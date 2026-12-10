@@ -141,11 +141,13 @@ type EnergySqlRow = {
  * okumanın farkı (LAG), sonraki okumanın Türkiye gününe yazılır:
  *  - fark < 0 → sayaç sıfırlandı (sürücü değişti), 0 sayılır;
  *  - fark > geçen saat × MAX_LAMP_W → sıçrama, sayılmaz;
- *  - NULL (sayaç yok / maskeli) → atlanır.
+ *  - NULL (sayaç yok / maskeli / kısmi paket) → satır atlanır; fark bir önceki
+ *    sayaç okumasına göre alınır.
  * Dönem başındaki ilk fark kaybolmasın diye LOOKBACK_MS kadar önceki okuma da
  * okunur ama yalnızca dönem içindeki okumaların farkı toplanır.
  *
- * Yanma süresi: önceki okumada seviye > 0 ise aradaki süre eklenir; her aralık
+ * Yanma süresi: önceki okumada lamba yanıyorsa (seviye > 0; seviye taşımayan
+ * kısmi pakette durum baytının 0x04 biti) aradaki süre eklenir; her aralık
  * cihazın ölçüm penceresiyle (`freshMs`) sınırlanır — susmuş cihazın son
  * durumu günlerce "yanıyor" sayılmasın.
  *
@@ -164,40 +166,64 @@ async function loadEnergy(
   );
   const macs = devices.map((x) => x.mac);
 
+  // Kısmi paketler (arıza başı/sonu) energy_wh ve actual_level taşımaz. LAG
+  // onlara denk gelirse iki tam rapor arasındaki fark kaybolurdu: enerji farkı
+  // yalnızca sayaç okuması olan satırlardan, yanma durumu ise seviyeden ya da
+  // (seviye yoksa) durum baytının "ark gücü açık" bitinden (0x04) alınır.
   const result = await db.execute<EnergySqlRow>(sql`
     WITH cap(mac, cap_s) AS (VALUES ${caps}),
-    s AS (
+    src AS (
       SELECT ${t.deviceId} AS mac, ${t.channel} AS ch, ${t.recordedAt} AS ts,
-             ${t.energyWh} AS e, ${t.actualLevel} AS lvl,
-             LAG(${t.energyWh}) OVER w AS prev_e,
-             LAG(${t.recordedAt}) OVER w AS prev_ts,
-             LAG(${t.actualLevel}) OVER w AS prev_lvl
+             ${t.energyWh} AS e,
+             CASE WHEN ${t.actualLevel} IS NOT NULL THEN ${t.actualLevel} > 0
+                  WHEN ${t.statusByte} IS NOT NULL THEN (${t.statusByte} & 4) <> 0
+             END AS lit
       FROM ${t}
       WHERE ${inArray(t.deviceId, macs)}
         AND ${gte(t.recordedAt, lookback)}
         AND ${lt(t.recordedAt, period.end)}
-      WINDOW w AS (PARTITION BY ${t.deviceId}, ${t.channel} ORDER BY ${t.recordedAt})
+    ),
+    se AS (
+      SELECT mac, ch, ts, e,
+             LAG(e) OVER w AS prev_e,
+             EXTRACT(EPOCH FROM (ts - LAG(ts) OVER w))::float8 AS dt
+      FROM src
+      WHERE e IS NOT NULL
+      WINDOW w AS (PARTITION BY mac, ch ORDER BY ts)
+    ),
+    sl AS (
+      SELECT mac, ch, ts,
+             LAG(lit) OVER w AS prev_lit,
+             EXTRACT(EPOCH FROM (ts - LAG(ts) OVER w))::float8 AS dt
+      FROM src
+      WINDOW w AS (PARTITION BY mac, ch ORDER BY ts)
     ),
     d AS (
-      SELECT s.*,
-             EXTRACT(EPOCH FROM (s.ts - s.prev_ts))::float8 AS dt,
-             to_char(s.ts AT TIME ZONE ${REPORT_TZ}::text, 'YYYY-MM-DD') AS day
-      FROM s
-      WHERE s.ts >= ${period.start.toISOString()}::timestamptz
+      SELECT mac, ch, ts, 'e' AS kind, e, prev_e, dt, NULL::boolean AS prev_lit FROM se
+      UNION ALL
+      SELECT mac, ch, ts, 'l' AS kind, NULL, NULL, dt, prev_lit FROM sl
+    ),
+    p AS (
+      SELECT d.*, to_char(d.ts AT TIME ZONE ${REPORT_TZ}::text, 'YYYY-MM-DD') AS day
+      FROM d
+      WHERE d.ts >= ${period.start.toISOString()}::timestamptz
     )
-    SELECT d.mac,
-           d.day,
-           GROUPING(d.day)::int AS is_total,
-           COALESCE(SUM(d.e - d.prev_e) FILTER (
-             WHERE d.e >= d.prev_e AND d.dt > 0 AND d.e - d.prev_e <= d.dt / 3600.0 * ${MAX_LAMP_W}
+    SELECT p.mac,
+           p.day,
+           GROUPING(p.day)::int AS is_total,
+           COALESCE(SUM(p.e - p.prev_e) FILTER (
+             WHERE p.kind = 'e' AND p.e >= p.prev_e AND p.dt > 0
+               AND p.e - p.prev_e <= p.dt / 3600.0 * ${MAX_LAMP_W}
            ), 0)::float8 AS wh,
-           COUNT(*) FILTER (WHERE d.e IS NOT NULL AND d.prev_e IS NOT NULL)::int AS pairs,
-           COALESCE(SUM(LEAST(d.dt, cap.cap_s)) FILTER (WHERE d.prev_lvl > 0 AND d.dt > 0), 0)::float8 AS on_s,
-           COUNT(DISTINCT d.ch)::int AS lamps,
-           COUNT(*)::int AS samples
-    FROM d
-    JOIN cap ON cap.mac = d.mac
-    GROUP BY GROUPING SETS ((d.mac, d.day), (d.mac))
+           COUNT(*) FILTER (WHERE p.kind = 'e' AND p.prev_e IS NOT NULL)::int AS pairs,
+           COALESCE(SUM(LEAST(p.dt, cap.cap_s)) FILTER (
+             WHERE p.kind = 'l' AND p.prev_lit AND p.dt > 0
+           ), 0)::float8 AS on_s,
+           COUNT(DISTINCT p.ch)::int AS lamps,
+           COUNT(*) FILTER (WHERE p.kind = 'l')::int AS samples
+    FROM p
+    JOIN cap ON cap.mac = p.mac
+    GROUP BY GROUPING SETS ((p.mac, p.day), (p.mac))
   `);
 
   return result.rows.map((r) => ({

@@ -692,6 +692,27 @@ metin yutulmaz**, `known:false` ile ham haliyle gösterilir. Tam tablo:
   cihaz modalindeki "D4i telemetrisi" paneli `GET /api/devices/:id/telemetry`
   ile bunu okur.
 
+#### Kısmi raporlar (arıza başı / sonu)
+
+Firmware (LoRaWAN için paketleri küçük tutar) arıza değişiminde yalnızca
+değişeni basar: **arıza başı** = durum baytı + `driver` bloğu, **arıza sonu** =
+yalnızca durum baytı; tam rapor sonraki döngüde gelir. Binary'de eksik alan
+`status.*: null` olur (DALI "yanıt yok" 0xFF gelir, eksik alan değil).
+- **Geçmiş gerçek paketi tutar** (`d4i_telemetry`, admin Kayıtlar); birleştirme
+  okumada: `lib/d4iMerge.ts` (saf) → `foldRows` satırları yeniden eskiye ilk tam
+  rapora (`actual_level` taşıyan) kadar birleştirir; durum alan alan, d4i
+  blokları bütün olarak. Durum baytı varsa `lamp_failure`/`lamp_power_on`
+  bayttan türetilir, söndüyse seviye 0. Çevrimdışı satırdan taşınmaz.
+- **Arıza bitiyle kapanır:** taşınan driver/led bloğundaki arıza bayrakları,
+  yeni paketin durum baytında 0x01|0x02 temizse sıfırlanır (sayaçlar kalır).
+  Yazımda aynı kural `carriedFaultFilter` → `syncFaultEvents(…, { keepOpen })`:
+  pakette olmayan bloğun açık arızası, durum baytındaki arıza biti sürdükçe
+  kapatılmaz.
+- Panel: `lib/d4iTelemetry.ts → loadLatestTelemetry`, `D4iSnapshot.filledFrom`
+  (en eski kaynak; kartta "Ölçümler: <zaman>"). Özet ölçüm bloğu taşıyan son
+  satırı okur, raporlar enerji/yanma farkını kısmi satırları atlayarak alır.
+  Test: `npm run check:d4imerge`.
+
 #### Doğrulanmış / tahmini / ham ölçümler
 
 Sürücü LED ölçümlerini kendisi **doğruluyor** ve güvenmediğini `null`'a çekiyor:
@@ -829,6 +850,9 @@ GET    /api/devices/:deviceId/telemetry         → kayıtlı armatür başına 
 GET    /api/devices/:deviceId/faults?limit=100  → arıza geçmişi (süren + çözülen)
 ```
 
+> Son paket kısmiyse eksik alanlar son bilinen değerlerle doldurulur
+> (`filledFrom`; bkz. "Kısmi raporlar").
+>
 > **Panel telemetrisi yalnızca `fixtures`'ta kayıtlı kanalları** gösterir:
 > silinen armatürün `d4i_telemetry` geçmişi (raporlar için) kalır ama panelde
 > görünmez; silmede süren arızaları da kapatılır (`syncFaultEvents(…, [])`).
@@ -853,7 +877,7 @@ GET /api/devices                     → Tüm cihaz listesi (+ lampCount, active
 GET /api/summary                     → Dashboard üst şeridi: ölçülmüş sistem özeti
 ```
 
-`/api/summary`, her lambanın **son** D4i raporundan (kanal başına `DISTINCT ON`,
+`/api/summary`, her lambanın **son** ölçüm taşıyan (ya da çevrimdışı) D4i raporundan (kanal başına `DISTINCT ON`, kısmi paketler atlanır,
 cihazın tazelik penceresi içinde) toplar: çekilen güç, yük gücü, ortalama LED gerilimi (**gerilim
 toplanmaz**) ve `fault_events`'ten açık arızası olan **farklı lamba** sayısı.
 Ölçüm yoksa `powerW: null` döner ve dashboard direk sayısına dayalı tahmine
@@ -1146,9 +1170,11 @@ Yeni tablo yok; `fault_events` + `d4i_telemetry` üzerinden hesaplanır.
   arızalı kalma süresinde aynı anda süren kayıtlar bir kez sayılır (birleşim).
 - **Enerji** = `energy_wh` birikimli sayacının armatür başına ardışık farkı (SQL
   `LAG`), sonraki okumanın gününe yazılır. Negatif fark (sayaç sıfırlandı) 0,
-  `geçen saat × 1000 W` değerini aşan fark (sıçrama) sayılmaz. Dönem başı için
+  `geçen saat × 1000 W` değerini aşan fark (sıçrama) sayılmaz. Sayaç
+  taşımayan kısmi satırlar farka girmez (LAG yalnızca okumalı satırlarda). Dönem başı için
   2 gün geriye bakılır. Sayaç farkı olmayan cihazın enerjisi null ("Veri yok").
-- **Yanma süresi** (yaklaşık): önceki okumada seviye > 0 ise aradaki süre, her
+- **Yanma süresi** (yaklaşık): önceki okumada seviye > 0 (seviyesiz kısmi
+  pakette durum baytının 0x04 biti) ise aradaki süre, her
   aralık `freshMs` ile sınırlı; cihazda armatür başına ortalama.
 - **Veri kapsaması:** cihazın ilk D4i raporundan (`loadFirstReports`) önceki
   günler sıfır değil "veri yok"tur (`ReportDay.covered`, `coverage`). Panel

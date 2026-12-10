@@ -266,6 +266,12 @@ export interface D4iSnapshot {
   offlineReason: string | null;
   raw: D4iRaw | null;
   recordedAt: string | null;
+  /**
+   * Son paket kısmiyse (arıza başı/sonu yalnızca değişeni taşır) eksik alanlar
+   * bu zamandaki rapora kadar geriye gidilerek doldurulmuştur; null/yok = son
+   * paket tam. `raw` ve ölçüm alanları birleştirilmiş görünümdür (lib/d4iMerge.ts).
+   */
+  filledFrom?: string | null;
 }
 
 /**

@@ -11,6 +11,10 @@ import { emitFaultEvent } from "@/lib/domainEvents";
  * `channel: null` → cihaz seviyesi (komut hatası); o hedefteki açık kayıtlar
  * ayrı bir küme olarak yönetilir, lamba arızalarına dokunmaz.
  *
+ * `keepOpen`: aktif listede olmadığı halde kapatılmayacak açık kodlar — kısmi
+ * paket o bloğu taşımadığında (bkz. lib/d4iMerge.ts `carriedFaultFilter`).
+ * Dönüş: senkron sonrası açık kodlar (aktif + korunan).
+ *
  * Arıza açılış/kapanış alan olaylarının (`fault.opened` / `fault.resolved`)
  * TEK yayın noktası burasıdır (bkz. lib/domainEvents.ts) — yazım başarılı
  * olduktan sonra yayınlanır.
@@ -20,7 +24,8 @@ export async function syncFaultEvents(
   channel: number | null,
   active: Array<{ code: string; detail?: string }>,
   now: Date,
-): Promise<void> {
+  opts?: { keepOpen?: (code: string) => boolean },
+): Promise<string[]> {
   const scope = and(
     eq(schema.faultEvents.deviceId, deviceId),
     channel === null
@@ -54,7 +59,11 @@ export async function syncFaultEvents(
           .returning()
       : [];
 
-  const toClose = open.filter((r) => !activeCodes.has(r.code)).map((r) => r.id);
+  const kept = open.filter((r) => !activeCodes.has(r.code) && opts?.keepOpen?.(r.code));
+  const keptIds = new Set(kept.map((r) => r.id));
+  const toClose = open
+    .filter((r) => !activeCodes.has(r.code) && !keptIds.has(r.id))
+    .map((r) => r.id);
   const closed =
     toClose.length > 0
       ? await db
@@ -81,4 +90,5 @@ export async function syncFaultEvents(
       });
     }
   }
+  return [...activeCodes, ...new Set(kept.map((r) => r.code))];
 }

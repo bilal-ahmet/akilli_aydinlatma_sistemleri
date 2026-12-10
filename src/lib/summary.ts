@@ -38,7 +38,11 @@ const EMPTY: LiveSummary = {
  * Verilen cihazlar (MAC) için ÖLÇÜLMÜŞ özet: her lambanın (cihaz + DALI
  * adresi) SON D4i raporundan güç/gerilim, açık arızalı lamba sayısı.
  *
- * `DISTINCT ON` ile kanal başına tek satır okunur. Alanların bir kısmı
+ * `DISTINCT ON` ile kanal başına tek satır okunur: ölçüm bloğu taşıyan ya da
+ * çevrimdışı son rapor. Arıza başı/sonu kısmi paketleri (yalnızca durum baytı,
+ * driver) güç/gerilim taşımaz; son satır onlar olsaydı ölçüm bir sonraki tam
+ * rapora kadar kaybolurdu (bkz. lib/d4iMerge.ts). Çevrimdışı rapor seçilirse
+ * lambanın gücü sayılmaz. Alanların bir kısmı
  * yalnızca ham `raw` bloğunda olduğu için (load_power, voltage_estimated_v)
  * hesap TypeScript tarafında `lib/d4i.ts` yardımcılarıyla yapılır — panelle
  * aynı okuma kuralı (doğrulanmış → tahmini → ham) geçerli olsun diye.
@@ -61,6 +65,7 @@ export async function computeSummary(macs: string[]): Promise<LiveSummary> {
       and(
         gt(schema.d4iTelemetry.recordedAt, cutoff),
         inArray(schema.d4iTelemetry.deviceId, macs),
+        sql`(${schema.d4iTelemetry.raw} -> 'd4i' ?| array['power','load_power','led'] OR ${schema.d4iTelemetry.online} = false)`,
       ),
     )
     .orderBy(

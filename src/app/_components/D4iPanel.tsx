@@ -893,6 +893,13 @@ export function D4iPanel({
                     {formatDateTime(r.recordedAt, { seconds: true })}
                   </p>
                 ) : null}
+                {r.filledFrom ? (
+                  <p className="mt-0.5 text-xs text-muted">
+                    {technical ? "Pakette olmayan alanlar" : "Ölçümler"}:{" "}
+                    {formatDateTime(r.filledFrom, { seconds: true })}
+                    {technical ? " raporundan" : ""}
+                  </p>
+                ) : null}
               </div>
             );
           })}

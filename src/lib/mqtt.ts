@@ -8,6 +8,7 @@ import { effectByNumber } from "@/lib/effects";
 import { describeDeviceError } from "@/lib/deviceErrors";
 import { activeFaultCodes } from "@/lib/faults";
 import { syncFaultEvents } from "@/lib/faultLog";
+import { arcLevel, carriedFaultFilter, d4iColumns, toInt } from "@/lib/d4iMerge";
 import { getTenancy, peekTenancy } from "@/lib/tenancy";
 import { noteHealth, noteOtaSent } from "@/lib/otaGuard";
 import { appendHealthLog } from "@/lib/healthLog";
@@ -53,8 +54,6 @@ import {
 import {
   parseUplink,
   levelToPercent,
-  MAX_ARC_LEVEL,
-  flagToBool,
   d4iIsOn,
   deviceHealthSchema,
   gatewayLwtSchema,
@@ -349,77 +348,32 @@ async function markDelivered(
     );
 }
 
-const INT32_MIN = -2_147_483_648;
-const INT32_MAX = 2_147_483_647;
-
-/**
- * Postgres INTEGER sütununa yazılacak değer: tam sayıya yuvarlanır, int32
- * dışındaki değer null olur. Sürücü bellek bankası okunamayınca DALI "bilinmiyor"
- * için 0xFF.. döndürür (örn. operating_time_s = 4294967295); firmware ölçeklenmiş
- * değerleri ondalıklı da gönderebilir (sahada `input_voltage_v: 237.2`). İkisi de INSERT'i düşürür ve
- * o lambanın telemetrisi hiç yazılmaz — raporun tamamı yine `raw`'da kalır.
- */
-function toInt(v: number | null | undefined): number | null {
-  if (typeof v !== "number" || !Number.isFinite(v)) return null;
-  const r = Math.round(v);
-  return r >= INT32_MIN && r <= INT32_MAX ? r : null;
-}
-
 /**
  * D4i periyodik raporu: bir DALI adresinin (lambanın) durumu + sürücü/LED
  * telemetrisi. Cihaz-seviyesi (bölge snapshot'ı, device_status) değerler tek
  * mesajdan değil, cihazın TÜM lambalarının güncel satırlarından türetilir —
  * her mesaj yalnızca bir adresi taşıdığı için.
+ *
+ * Kısmi rapor (arıza başı: durum + driver, arıza sonu: yalnızca durum) olduğu
+ * gibi yazılır; panel eksik alanları okumada tamamlar (lib/d4iMerge.ts).
  */
 async function handleD4i(mac: string, d: D4iPeriodic, raw: unknown): Promise<void> {
   const now = new Date();
   const ch = d.address;
   // 255 = DALI "MASK" (bilinmiyor / yanıt yok), bir seviye değil: arızalı
   // lambada gelir ve %100 sayılırsa sönük lamba tam açık görünür.
-  const rawLevel = d.status?.actual_level;
-  const level = typeof rawLevel === "number" && rawLevel <= MAX_ARC_LEVEL ? rawLevel : undefined;
+  const level = arcLevel(d);
   const isOn = d4iIsOn(d);
-  // Lamba rozeti, bölge durumu ve arıza geçmişi aynı listeden karar verir.
-  const faultCodes = activeFaultCodes(d, raw);
-  const fault = faultCodes.length > 0;
   const brightness = typeof level === "number" ? levelToPercent(level) : undefined;
 
-  // 1) Lamba (fixture) snapshot'ı
-  const fxPatch: StatePatch & { status?: string; lastSeen?: Date } = {
-    status: fault ? "fault" : "ok",
-    lastSeen: now,
-  };
-  if (typeof isOn === "boolean") fxPatch.isOn = isOn;
-  if (typeof brightness === "number") fxPatch.brightness = brightness;
-  await upsertFixture(mac, ch, fxPatch);
-
-  // 2) Ham D4i telemetrisi (detay paneli + ileride grafikler). Tam sayı
-  // sütunları `toInt`'ten geçer. Yazım yine de başarısız olursa rapor loglanır
-  // ama arıza geçmişi, cihaz özeti ve canlı yayın atlanmaz.
-  const drv = d.d4i?.driver;
-  const led = d.d4i?.led;
+  // 1) Ham D4i telemetrisi (detay paneli + raporlar) — gerçek paket. Yazım
+  // başarısız olursa rapor loglanır ama arıza geçmişi, lamba ve canlı yayın
+  // atlanmaz.
   try {
     await db.insert(schema.d4iTelemetry).values({
       deviceId: mac,
       channel: ch,
-      online: d.online ?? null,
-      d4iSupported: d.d4i_supported ?? false,
-      statusByte: toInt(d.status?.status),
-      actualLevel: toInt(level),
-      minLevel: toInt(d.status?.min_level),
-      maxLevel: toInt(d.status?.max_level),
-      physicalMinLevel: toInt(d.status?.physical_min_level),
-      lampFailure: flagToBool(d.status?.lamp_failure) ?? null,
-      lampPowerOn: flagToBool(d.status?.lamp_power_on) ?? null,
-      controlGearPresent: flagToBool(d.status?.control_gear_present) ?? null,
-      energyWh: d.d4i?.energy?.value ?? null,
-      powerW: d.d4i?.power?.value ?? null,
-      driverTemperatureC: toInt(drv?.temperature_c),
-      driverVoltageV: toInt(drv?.input_voltage_v),
-      driverOperatingTimeS: toInt(drv?.operating_time_s),
-      ledTemperatureC: toInt(led?.temperature_c),
-      ledVoltageV: led?.voltage_v ?? null,
-      ledCurrentA: led?.current_a ?? null,
+      ...d4iColumns(d),
       raw: (raw as Record<string, unknown>) ?? null,
     });
     pruneOldRecords("d4i_telemetry", now.getTime());
@@ -431,17 +385,30 @@ async function handleD4i(mac: string, d: D4iPeriodic, raw: unknown): Promise<voi
     );
   }
 
-  // 3) Arıza geçmişi: yalnızca durum değiştiğinde satır açılır/kapanır.
+  // 2) Arıza geçmişi: yalnızca durum değiştiğinde satır açılır/kapanır.
   // Bağlantısız kaydına nedeni (no_response …) eklenir; epizot açıkken
-  // değişmez (syncFaultEvents yalnızca durum değişiminde yazar).
-  await syncFaultEvents(
+  // değişmez. Pakette olmayan driver/led bloğunun açık arızaları, durum
+  // baytındaki arıza biti sürdükçe korunur (carriedFaultFilter). Lamba rozeti,
+  // bölge durumu ve arıza geçmişi aynı listeden karar verir.
+  const faultCodes = await syncFaultEvents(
     mac,
     ch,
-    faultCodes.map((code) =>
+    activeFaultCodes(d, raw).map((code) =>
       code === "offline" && d.error ? { code, detail: d.error.slice(0, 300) } : { code },
     ),
     now,
+    { keepOpen: carriedFaultFilter(raw) },
   );
+  const fault = faultCodes.length > 0;
+
+  // 3) Lamba (fixture) snapshot'ı
+  const fxPatch: StatePatch & { status?: string; lastSeen?: Date } = {
+    status: fault ? "fault" : "ok",
+    lastSeen: now,
+  };
+  if (typeof isOn === "boolean") fxPatch.isOn = isOn;
+  if (typeof brightness === "number") fxPatch.brightness = brightness;
+  await upsertFixture(mac, ch, fxPatch);
 
   // 4) Kanal seviyesinde canlı yayın
   emitLiveEvent({
@@ -470,7 +437,7 @@ async function handleD4i(mac: string, d: D4iPeriodic, raw: unknown): Promise<voi
     deviceId: mac,
     brightness: aggBrightness,
     relayStatus: aggIsOn ? "on" : "off",
-    temperature: toInt(drv?.temperature_c),
+    temperature: toInt(d.d4i?.driver?.temperature_c),
     status: aggFault ? "error" : "ok",
   });
 
